@@ -21,6 +21,7 @@ public interface ISessionRepository : IGenericRepository<BadmintonSession, Guid>
     Task<bool> CanManageFinanceAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> CanManageAttendanceAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default);
     Task<bool> CanManageRotationAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> CanViewRotationAsync(Guid sessionId, Guid groupId, Guid userId, CancellationToken cancellationToken = default);
     Task<BadmintonSession?> GetRotationAsync(Guid sessionId, bool forUpdate, CancellationToken cancellationToken = default);
     void AddRotationMatches(IEnumerable<SessionMatch> matches);
     void SynchronizeRotationPlayers(SessionMatch match, IReadOnlyCollection<MatchPlayer> previousPlayers);

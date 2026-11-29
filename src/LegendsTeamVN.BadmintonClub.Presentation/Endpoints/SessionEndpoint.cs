@@ -233,8 +233,7 @@ public class SessionEndpoint : EndpointGroupBase
             .WithName("GetRotation")
             .WithSummary("Xem trạng thái sân và đề xuất điều phối (FR15)")
             .Produces<RotationResponse>()
-            .RequireAuthorization("SessionOperations")
-            .RequireGroupPermission(GroupPermissions.Operations.MatchManage);
+            .RequireAuthorization("SessionOperations");
 
         fr15Group.MapPost("{sessionId:guid}/rotation/initialize", InitializeRotation)
             .WithName("InitializeRotation")

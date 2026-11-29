@@ -90,15 +90,6 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-
-      - name: Check if Migrations changed
-        id: changed-migrations
-        uses: tj-actions/changed-files@v44
-        with:
-          files: |
-            src/Hosts/LegendsTeamVN.BadmintonClub.Migrator/Migrations/**
 
       - name: Normalize Firebase Credentials JSON
         env:
@@ -133,7 +124,7 @@ jobs:
       - name: Deploy to self-hosted server via SSH
         uses: appleboy/ssh-action@v1.0.3
         env:
-          RUN_MIGRATIONS: ${{ steps.changed-migrations.outputs.any_changed }}
+          RUN_MIGRATIONS: "true"
           DEPLOY_SHA: ${{ github.sha }}
           IMAGE_REPOSITORY: ${{ env.REGISTRY }}/${{ github.repository }}
           REGISTRY_USER: ${{ github.actor }}
@@ -217,7 +208,8 @@ jobs:
             write_env FIREBASE_CREDENTIALS_JSON "${FIREBASE_CREDENTIALS_JSON:-}"
             
             docker compose --env-file .env.next config --quiet
-            if [ "$RUN_MIGRATIONS" = "true" ]; then
+            if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
+              echo "Applying database migrations..."
               docker compose --env-file .env.next run --rm migrator
             fi
             if [ -f .env ]; then cp -p .env ".env.before-$DEPLOY_SHA"; fi

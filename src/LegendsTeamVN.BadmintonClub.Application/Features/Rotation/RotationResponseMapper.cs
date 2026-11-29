@@ -40,7 +40,9 @@ public static class RotationResponseMapper
                 .Select(p => session.Bookings.FirstOrDefault(b => b.UserId == p.UserId)?.User?.SkillLevel ?? SkillLevel.NB).ToArray();
             var skillsB = m.Players.Where(p => p.SideTeam == SideTeam.TEAM_B)
                 .Select(p => session.Bookings.FirstOrDefault(b => b.UserId == p.UserId)?.User?.SkillLevel ?? SkillLevel.NB).ToArray();
-            var score = skillsA.Length == 2 && skillsB.Length == 2 ? MatchRotationEngine.CalculateSkillBalance(skillsA, skillsB) : default;
+            var score = skillsA.Length == 2 && skillsB.Length == 2
+                ? MatchRotationEngine.CalculateSkillBalance(skillsA, skillsB)
+                : (TeamATotal: skillsA.Sum(s => (int)s), TeamBTotal: skillsB.Sum(s => (int)s), Difference: Math.Abs(skillsA.Sum(s => (int)s) - skillsB.Sum(s => (int)s)));
             return new(m.Id, m.CourtNumber, m.RoundNumber, m.Status,
             m.TimeStart, m.TimeEnd, m.Players.Select(p =>
             {
