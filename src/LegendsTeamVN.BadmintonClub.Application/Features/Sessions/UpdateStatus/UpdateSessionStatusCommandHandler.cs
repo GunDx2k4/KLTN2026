@@ -44,7 +44,16 @@ public sealed class UpdateSessionStatusCommandHandler(
                 await sessionRealtime.BookingUpdatedAsync(session.Id, actorId, $"STATUS_{request.Status.ToString().ToUpperInvariant()}", cancellationToken);
                 if (request.Status == SessionStatus.PLAYING)
                 {
-                    await sessionRealtime.RotationChangedAsync(Guid.NewGuid(), new Domain.Events.RotationChangedDomainEvent(session.Id, session.RotationVersion, clock.GetUtcNow().UtcDateTime), cancellationToken);
+                    await sessionRealtime.RotationChangedAsync(
+                        Guid.NewGuid(),
+                        new Domain.Events.RotationChangedDomainEvent(
+                            session.Id,
+                            session.RotationVersion,
+                            clock.GetUtcNow().UtcDateTime,
+                            null,
+                            null,
+                            []),
+                        cancellationToken);
                 }
             }
             catch
