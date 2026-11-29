@@ -342,6 +342,7 @@ public class SessionFee : AggregateRoot<Guid>
         var decision = PaymentReconciliationPolicy.Evaluate(this, session, bank, expectedGateway, evidence, reconciledBy, reason);
         if (decision != PaymentReconciliationDecision.MATCHED) return decision;
         PaymentStatus = PaymentStatus.PAID;
+        PaymentMethod = Enums.PaymentMethod.BANK_TRANSFER;
         PaidAt = PaymentTimestamp(now);
         RaiseDomainEvent(new Events.PaymentConfirmedDomainEvent(Id, SessionId, UserId, session.GroupId,
             Enums.PaymentMethod.BANK_TRANSFER, evidence.ProviderTransactionId, reconciledBy, reason, PaidAt.Value));

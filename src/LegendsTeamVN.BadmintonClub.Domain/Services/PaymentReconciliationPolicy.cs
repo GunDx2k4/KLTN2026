@@ -64,13 +64,20 @@ public static class PaymentReconciliationPolicy
         if (fee.PaymentStatus == PaymentStatus.PAID) return PaymentReconciliationDecision.ALREADY_PAID;
         if (fee.IsDeleted || !fee.IsPublished || fee.PublishedAt is null || fee.PaymentStatus != PaymentStatus.UNPAID)
             return PaymentReconciliationDecision.INVALID_FEE;
-        if (fee.PaymentMethod != PaymentMethod.BANK_TRANSFER || !fee.PaymentRequestId.HasValue ||
-            fee.QrCreatedAt is null || string.IsNullOrWhiteSpace(fee.QrCodePayload) ||
-            fee.GetPaymentBankSnapshot() is not { IsValid: true } snapshot)
+        if (fee.PaymentMethod == PaymentMethod.CASH)
             return PaymentReconciliationDecision.QR_NOT_PREPARED;
-        if (snapshot.BankAccountId != bank.Id || snapshot.BankBin != bank.BankBin ||
-            snapshot.AccountNumber != evidence.AccountNumber)
-            return PaymentReconciliationDecision.BANK_MISMATCH;
+        if (fee.GetPaymentBankSnapshot() is { IsValid: true } snapshot)
+        {
+            if (snapshot.BankAccountId != bank.Id || snapshot.BankBin != bank.BankBin ||
+                snapshot.AccountNumber != evidence.AccountNumber)
+                return PaymentReconciliationDecision.BANK_MISMATCH;
+        }
+        else
+        {
+            var codesInEvidence = ExtractPaymentCodes(evidence.Content);
+            if (codesInEvidence.Count != 1 || codesInEvidence[0] != fee.PaymentCode)
+                return PaymentReconciliationDecision.QR_NOT_PREPARED;
+        }
         if (evidence.Amount <= 0 || evidence.Amount != decimal.Truncate(evidence.Amount) || evidence.Amount != fee.Amount)
             return PaymentReconciliationDecision.AMOUNT_MISMATCH;
         if (reconciledBy.HasValue || reason is not null)

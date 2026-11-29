@@ -332,6 +332,16 @@ public sealed class RotationTests
     }
 
     [Fact]
+    public void CompletedSessionCannotBeDeletedOrCancelled()
+    {
+        var s = Session();
+        s.UpdateStatus(SessionStatus.COMPLETED);
+        var result = s.PrepareRotationDeletion(Now, "host");
+        Assert.True(result.IsFailure);
+        Assert.Equal("Session.Closed", result.Error.Code);
+    }
+
+    [Fact]
     public void FourPlayersWaitFiveMinutesAndSchedulerRespectsExactBoundary()
     {
         var s = Session(4); s.InitializeRotation(Actor, Now);
