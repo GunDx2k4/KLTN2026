@@ -229,7 +229,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public bool CanStartRotation(DateTime now) => !RotationStartedAt.HasValue && CanEditAttendance(now) &&
         (Status == SessionStatus.PLAYING || StartTime <= now) &&
-        AttendanceCompletedAt.HasValue && Bookings.Count(b => IsPlayerReady(b.UserId, now)) >= 4;
+        AttendanceCompletedAt.HasValue && Bookings.Count(b => IsPlayerReady(b.UserId, now)) >= 2;
 
     public Result ChangeAttendance(Guid userId, BookingStatus status, Guid actorId, DateTime now, bool generateProposals = true)
     {
@@ -505,8 +505,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         if (allowed.IsFailure) return allowed;
         if (actorId == Guid.Empty || !AttendanceCompletedAt.HasValue)
             return Result.Failure(Error.Conflict("Rotation.AttendanceIncomplete", "Cần hoàn tất điểm danh trước khi điều phối."));
-        if (MatchRotationEngine.Candidates(this, now).Count < 4 || !HasFreeCourt())
-            return Result.Failure(Error.Conflict("Rotation.NotEnoughPlayers", "Cần sân trống và ít nhất 4 người sẵn sàng."));
+        if (MatchRotationEngine.Candidates(this, now).Count < 2 || !HasFreeCourt())
+            return Result.Failure(Error.Conflict("Rotation.NotEnoughPlayers", "Cần sân trống và ít nhất 2 người sẵn sàng."));
         RotationStartedAt = now;
         RotationStartedBy = actorId;
         if (Status == SessionStatus.OPEN) Status = SessionStatus.LOCKED;
@@ -532,9 +532,9 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     public Result UpdateManualLineup(Guid matchId, IReadOnlyCollection<Guid>? teamA,
         IReadOnlyCollection<Guid>? teamB, long expectedRotationVersion, DateTime now)
     {
-        if (teamA is null || teamB is null || teamA.Count != 2 || teamB.Count != 2 ||
-            teamA.Concat(teamB).Any(id => id == Guid.Empty) || teamA.Concat(teamB).Distinct().Count() != 4 || expectedRotationVersion < 0)
-            return Result.Failure(Error.Validation("Rotation.InvalidLineup", "Cần 4 người khác nhau, mỗi đội đúng 2 người và version hợp lệ."));
+        if (teamA is null || teamB is null || teamA.Count < 1 || teamA.Count > 2 || teamB.Count < 1 || teamB.Count > 2 ||
+            teamA.Concat(teamB).Any(id => id == Guid.Empty) || teamA.Concat(teamB).Distinct().Count() != (teamA.Count + teamB.Count) || expectedRotationVersion < 0)
+            return Result.Failure(Error.Validation("Rotation.InvalidLineup", "Mỗi đội từ 1-2 người, các tay vợt không được trùng nhau và version hợp lệ."));
         var allowed = ValidateRotation(now);
         if (allowed.IsFailure) return allowed;
         if (!RotationStartedAt.HasValue)
@@ -758,8 +758,10 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     }
 
     private bool ValidProposal(SessionMatch match, DateTime now) => match.CourtNumber >= 1 && match.CourtNumber <= CourtCount &&
-        match.Players.Count == 4 && match.Players.Select(p => p.UserId).Distinct().Count() == 4 &&
-        match.Players.Count(p => p.SideTeam == SideTeam.TEAM_A) == 2 && match.Players.Count(p => p.SideTeam == SideTeam.TEAM_B) == 2 &&
+        match.Players.Count >= 2 && match.Players.Count <= 4 &&
+        match.Players.Select(p => p.UserId).Distinct().Count() == match.Players.Count &&
+        match.Players.Count(p => p.SideTeam == SideTeam.TEAM_A) >= 1 && match.Players.Count(p => p.SideTeam == SideTeam.TEAM_A) <= 2 &&
+        match.Players.Count(p => p.SideTeam == SideTeam.TEAM_B) >= 1 && match.Players.Count(p => p.SideTeam == SideTeam.TEAM_B) <= 2 &&
         match.Players.All(p => Bookings.Any(b => b.UserId == p.UserId && MatchRotationEngine.IsEligible(b)) &&
             MatchRotationEngine.HasRested(this, p.UserId, now));
 
@@ -776,8 +778,10 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         foreach (var court in Enumerable.Range(1, CourtCount))
         {
             if (Matches.Any(m => !m.IsDeleted && m.CourtNumber == court && m.Status is MatchStatus.WAITING or MatchStatus.PLAYING)) continue;
-            var selected = MatchRotationEngine.Candidates(this, now).Take(4).ToList();
-            if (selected.Count < 4) break;
+            var available = MatchRotationEngine.Candidates(this, now);
+            var countToTake = available.Count >= 4 ? 4 : (available.Count >= 2 ? available.Count : 0);
+            if (countToTake < 2) break;
+            var selected = available.Take(countToTake).ToList();
             var round = Matches.Where(m => m.CourtNumber == court).Select(m => m.RoundNumber).DefaultIfEmpty(0).Max() + 1;
             Matches.Add(SessionMatch.Propose(Id, court, round, MatchRotationEngine.Balance(selected)));
             changed = true;

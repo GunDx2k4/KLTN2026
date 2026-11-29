@@ -61,10 +61,10 @@ public static class RotationResponseMapper
         var unassigned = MatchRotationEngine.Unassigned(session).Count;
         var open = session.CanEditAttendance(now) && (session.Status == SessionStatus.PLAYING || session.StartTime <= now);
         var canGenerate = session.RotationStartedAt.HasValue && session.CanEditAttendance(now) &&
-            (session.Status == SessionStatus.PLAYING || session.StartTime <= now) && session.HasFreeCourt() && available >= 4;
+            (session.Status == SessionStatus.PLAYING || session.StartTime <= now) && session.HasFreeCourt() && available >= 2;
         return new(session.Id, session.Status, session.RotationVersion, now, session.RotationStartedAt,
             session.CanStartRotation(now) && session.HasFreeCourt(), canGenerate,
-            open && session.HasFreeCourt() && available < 4 ? (unassigned >= 4 ? "PlayersCoolingDown" : "NotEnoughPlayers") : null,
+            open && session.HasFreeCourt() && available < 2 ? (unassigned >= 2 ? "PlayersCoolingDown" : "NotEnoughPlayers") : null,
             Enumerable.Range(1, session.CourtCount).Select(c =>
             {
                 var m = active.FirstOrDefault(x => x.CourtNumber == c);

@@ -51,20 +51,35 @@ public class SessionMatch : AggregateRoot<Guid>
     internal static SessionMatch Propose(Guid sessionId, int courtNumber, int roundNumber,
         IReadOnlyList<SessionBooking> players)
     {
-        if (players.Count != 4 || players.Select(p => p.UserId).Distinct().Count() != 4)
-            throw new InvalidOperationException("A doubles proposal requires four distinct players.");
+        if (players.Count < 2 || players.Count > 4 || players.Select(p => p.UserId).Distinct().Count() != players.Count)
+            throw new InvalidOperationException("A match proposal requires 2 to 4 distinct players.");
         var match = new SessionMatch(sessionId, courtNumber, roundNumber, DateTime.UtcNow);
         match.TimeStart = null;
-        for (var i = 0; i < 4; i++)
-            match.Players.Add(MatchPlayer.Proposed(match.Id, players[i].UserId,
-                i < 2 ? SideTeam.TEAM_A : SideTeam.TEAM_B));
+        if (players.Count == 4)
+        {
+            for (var i = 0; i < 4; i++)
+                match.Players.Add(MatchPlayer.Proposed(match.Id, players[i].UserId,
+                    i < 2 ? SideTeam.TEAM_A : SideTeam.TEAM_B));
+        }
+        else if (players.Count == 3)
+        {
+            match.Players.Add(MatchPlayer.Proposed(match.Id, players[0].UserId, SideTeam.TEAM_A));
+            match.Players.Add(MatchPlayer.Proposed(match.Id, players[1].UserId, SideTeam.TEAM_A));
+            match.Players.Add(MatchPlayer.Proposed(match.Id, players[2].UserId, SideTeam.TEAM_B));
+        }
+        else
+        {
+            match.Players.Add(MatchPlayer.Proposed(match.Id, players[0].UserId, SideTeam.TEAM_A));
+            match.Players.Add(MatchPlayer.Proposed(match.Id, players[1].UserId, SideTeam.TEAM_B));
+        }
         return match;
     }
 
     public void StartMatch() => StartMatch(DateTime.UtcNow);
 
     internal bool HasLineup(IReadOnlyCollection<Guid> teamA, IReadOnlyCollection<Guid> teamB) =>
-        Players.Count == 4 && teamA.Order().SequenceEqual(Players.Where(p => p.SideTeam == SideTeam.TEAM_A).Select(p => p.UserId).Order()) &&
+        Players.Count == (teamA.Count + teamB.Count) &&
+        teamA.Order().SequenceEqual(Players.Where(p => p.SideTeam == SideTeam.TEAM_A).Select(p => p.UserId).Order()) &&
         teamB.Order().SequenceEqual(Players.Where(p => p.SideTeam == SideTeam.TEAM_B).Select(p => p.UserId).Order());
 
     // Called only after the session aggregate has validated every player under its row lock.
@@ -87,11 +102,11 @@ public class SessionMatch : AggregateRoot<Guid>
     public void StartMatch(DateTime now)
     {
         if (Status == MatchStatus.PLAYING) return;
-        if (Status != MatchStatus.WAITING || Players.Count != 4 ||
-            Players.Select(p => p.UserId).Distinct().Count() != 4 ||
-            Players.Count(p => p.SideTeam == SideTeam.TEAM_A) != 2 ||
-            Players.Count(p => p.SideTeam == SideTeam.TEAM_B) != 2)
-            throw new InvalidOperationException("Only a valid waiting doubles match can start.");
+        if (Status != MatchStatus.WAITING || Players.Count < 2 || Players.Count > 4 ||
+            Players.Select(p => p.UserId).Distinct().Count() != Players.Count ||
+            Players.Count(p => p.SideTeam == SideTeam.TEAM_A) < 1 || Players.Count(p => p.SideTeam == SideTeam.TEAM_A) > 2 ||
+            Players.Count(p => p.SideTeam == SideTeam.TEAM_B) < 1 || Players.Count(p => p.SideTeam == SideTeam.TEAM_B) > 2)
+            throw new InvalidOperationException("Only a valid waiting match (1vs1, 2vs1, or 2vs2) can start.");
         Status = MatchStatus.PLAYING;
         TimeStart = now;
         foreach (var player in Players) player.EnterCourt(now);
@@ -162,8 +177,8 @@ public sealed class LineupSnapshot : IEquatable<LineupSnapshot>
     public static LineupSnapshot Capture(IReadOnlyCollection<MatchPlayer> players)
     {
         ArgumentNullException.ThrowIfNull(players);
-        if (players.Count != 4 || players.Any(player => player is null))
-            throw new ArgumentException("A lineup snapshot requires four match players.", nameof(players));
+        if (players.Count < 2 || players.Count > 4 || players.Any(player => player is null))
+            throw new ArgumentException("A lineup snapshot requires 2 to 4 match players.", nameof(players));
         if (players.Any(player => player.MatchId == Guid.Empty) ||
             players.Select(player => player.MatchId).Distinct().Count() != 1)
             throw new ArgumentException("Snapshot players must belong to the same match.", nameof(players));
@@ -186,11 +201,11 @@ public sealed class LineupSnapshot : IEquatable<LineupSnapshot>
     {
         if (SchemaVersion != CurrentSchemaVersion)
             throw new InvalidOperationException("Unsupported lineup snapshot schema version.");
-        if (_teamA is null || _teamB is null || _teamA.Count != 2 || _teamB.Count != 2)
-            throw new InvalidOperationException("A lineup snapshot requires two players on each team.");
+        if (_teamA is null || _teamB is null || _teamA.Count < 1 || _teamA.Count > 2 || _teamB.Count < 1 || _teamB.Count > 2)
+            throw new InvalidOperationException("A lineup snapshot requires 1 to 2 players on each team.");
         var users = _teamA.Concat(_teamB).ToArray();
-        if (users.Any(userId => userId == Guid.Empty) || users.Distinct().Count() != 4)
-            throw new InvalidOperationException("A lineup snapshot requires four distinct non-empty user IDs.");
+        if (users.Any(userId => userId == Guid.Empty) || users.Distinct().Count() != users.Length)
+            throw new InvalidOperationException("A lineup snapshot requires distinct non-empty user IDs.");
     }
 
     public bool Equals(LineupSnapshot? other) => other is not null &&

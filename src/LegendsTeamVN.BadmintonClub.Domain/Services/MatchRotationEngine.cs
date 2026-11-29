@@ -34,7 +34,12 @@ public static class MatchRotationEngine
     {
         var times = Unassigned(session).Select(b => EligibleAgainAt(session, b.UserId) ?? now)
             .OrderBy(t => t).Take(4).ToList();
-        return times.Count == 4 ? (times[3] < now ? now : times[3]) : null;
+        if (times.Count >= 2)
+        {
+            var idx = times.Count >= 4 ? 3 : times.Count - 1;
+            return times[idx] < now ? now : times[idx];
+        }
+        return null;
     }
 
     public static IReadOnlyList<SessionBooking> Candidates(BadmintonSession session, DateTime now)
@@ -64,12 +69,28 @@ public static class MatchRotationEngine
     // The first two players form TEAM_A, the final two TEAM_B. Inputs are already priority ordered.
     public static IReadOnlyList<SessionBooking> Balance(IReadOnlyList<SessionBooking> selected)
     {
-        if (selected.Count != 4) throw new ArgumentException("Exactly four players are required.", nameof(selected));
-        var p = selected.OrderBy(b => b.UserId).ToArray();
-        SkillLevel Score(int i) => p[i].User?.SkillLevel ?? SkillLevel.NB;
-        var pairings = new[] { new[] { 0, 1, 2, 3 }, new[] { 0, 2, 1, 3 }, new[] { 0, 3, 1, 2 } };
-        var best = pairings.OrderBy(x => CalculateSkillBalance(
-            [Score(x[0]), Score(x[1])], [Score(x[2]), Score(x[3])]).Difference).First();
-        return best.Select(i => p[i]).ToList();
+        if (selected.Count < 2 || selected.Count > 4)
+            throw new ArgumentException("Between two and four players are required.", nameof(selected));
+        if (selected.Count == 2)
+            return selected;
+        if (selected.Count == 3)
+        {
+            var p = selected.OrderBy(b => b.UserId).ToArray();
+            int Score(int i) => (int)(p[i].User?.SkillLevel ?? SkillLevel.NB);
+            var pairings = new[]
+            {
+                (TeamA: new[] { 0, 1 }, TeamB: new[] { 2 }),
+                (TeamA: new[] { 0, 2 }, TeamB: new[] { 1 }),
+                (TeamA: new[] { 1, 2 }, TeamB: new[] { 0 })
+            };
+            var best = pairings.OrderBy(x => Math.Abs((Score(x.TeamA[0]) + Score(x.TeamA[1])) - Score(x.TeamB[0]))).First();
+            return new[] { p[best.TeamA[0]], p[best.TeamA[1]], p[best.TeamB[0]] };
+        }
+        var p4 = selected.OrderBy(b => b.UserId).ToArray();
+        SkillLevel Score4(int i) => p4[i].User?.SkillLevel ?? SkillLevel.NB;
+        var pairings4 = new[] { new[] { 0, 1, 2, 3 }, new[] { 0, 2, 1, 3 }, new[] { 0, 3, 1, 2 } };
+        var best4 = pairings4.OrderBy(x => CalculateSkillBalance(
+            [Score4(x[0]), Score4(x[1])], [Score4(x[2]), Score4(x[3])]).Difference).First();
+        return best4.Select(i => p4[i]).ToList();
     }
 }
