@@ -95,6 +95,7 @@ app.UseAuthorization();
 app.MapEndpoints();
 app.MapHub<LegendsTeamVN.BadmintonClub.Infrastructure.Realtime.SessionHub>("/hubs/sessions",
     options => options.CloseOnAuthenticationExpiration = true)
+    .RequireCors(policy => policy.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials())
     .RequireAuthorization("SessionOperations");
 
 // Seed initial data & sync permissions in AppPermissions & AppRolePermissions on startup
