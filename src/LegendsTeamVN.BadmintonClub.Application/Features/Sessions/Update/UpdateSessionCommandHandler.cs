@@ -18,6 +18,12 @@ public sealed class UpdateSessionCommandHandler(ISessionRepository sessionReposi
         }
 
         var req = request.Request;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        var timeChanged = session.StartTime != req.StartTime.UtcDateTime || session.EndTime != req.EndTime.UtcDateTime ||
+            session.DeadlineBooking != req.DeadlineBooking.UtcDateTime;
+        if (timeChanged && (session.Status is not (SessionStatus.OPEN or SessionStatus.LOCKED) || session.StartTime <= now.UtcDateTime || req.StartTime <= now ||
+            req.EndTime <= req.StartTime || req.DeadlineBooking <= now || req.DeadlineBooking >= req.StartTime))
+            return Result.Failure(Error.Validation("Session.InvalidSchedule", "Chỉ được sửa trước giờ chơi; hạn đăng ký phải sau hiện tại và trước giờ bắt đầu, giờ kết thúc phải sau giờ bắt đầu."));
         if (session.MinimumPlayers is null && (req.MinimumPlayers.HasValue || req.ShortageCheckMinutes.HasValue) &&
             req.EndTime <= (clock ?? TimeProvider.System).GetUtcNow())
             return Result.Failure(Error.Conflict("Session.Closed", "Buổi đã hết giờ, không thể bật nhắc thiếu người."));

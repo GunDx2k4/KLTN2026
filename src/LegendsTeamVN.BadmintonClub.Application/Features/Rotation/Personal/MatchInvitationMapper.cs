@@ -13,9 +13,9 @@ public static class MatchInvitationMapper
         PersonalMatchPlayerResponse Player(InvitationPlayer player) => new(player.UserId,
             string.Concat(player.Name.EnumerateRunes().Take(40).Select(r => r.ToString())));
         return new(change.Id, change.SessionId, roster.MatchId, roster.CourtNumber,
-            roster.TimeStart ?? change.OccurredAt, change.Version, Player(personal.Teammate), personal.Opponents.Select(Player).ToArray());
+            roster.TimeStart ?? change.OccurredAt, change.Version, personal.Teammate is null ? null : Player(personal.Teammate), personal.Opponents.Select(Player).ToArray());
     }
 
     public static string Body(MatchInvitationResponse invitation) =>
-        $"Sân {invitation.CourtNumber}. Bạn cặp: {invitation.Teammate.Name}. Đối thủ: {string.Join(", ", invitation.Opponents.Select(p => p.Name))}.";
+        $"Sân {invitation.CourtNumber}. {(invitation.Teammate is null ? "" : $"Bạn cặp: {invitation.Teammate.Name}. ")}Đối thủ: {string.Join(", ", invitation.Opponents.Select(p => p.Name))}.";
 }

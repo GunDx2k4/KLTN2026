@@ -28,5 +28,6 @@ public sealed class CreateSessionCommandValidator : AbstractValidator<CreateSess
 
         RuleFor(x => x.Request.TargetPlayerPerCourt)
             .GreaterThan(0).WithMessage("Định mức người trên sân phải lớn hơn 0.");
+        RuleFor(x => x.Request.PlayersPerTeam).InclusiveBetween(1, 2).WithMessage("Chế độ thi đấu không hợp lệ.");
     }
 }

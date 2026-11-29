@@ -29,6 +29,16 @@ public sealed class SessionEndpointRouteTests
     private static RouteEndpoint[] Routes(WebApplication app) => ((IEndpointRouteBuilder)app).DataSources
         .SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToArray();
 
+    [Fact]
+    public async Task UpdatingSessionRequiresSessionUpdatePermission()
+    {
+        await using var app = CreateApplication();
+        var route = Assert.Single(Routes(app), e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == "UpdateSession");
+        var requirements = route.Metadata.GetOrderedMetadata<AuthorizationPolicy>()
+            .SelectMany(policy => policy.Requirements).OfType<GroupPermissionRequirement>().ToArray();
+        Assert.Equal(GroupPermissions.Operations.SessionUpdate, Assert.Single(requirements).Permission);
+    }
+
     [Theory]
     [InlineData("GetMyMatches", "GET", "{sessionId:guid}/my-matches", false)]
     [InlineData("PauseMyMatches", "POST", "{sessionId:guid}/my-matches/pause", false)]

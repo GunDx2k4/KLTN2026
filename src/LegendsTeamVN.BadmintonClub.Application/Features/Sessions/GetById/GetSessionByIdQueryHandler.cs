@@ -126,7 +126,7 @@ public sealed class GetSessionByIdQueryHandler(
             session.Address,
             session.Lat,
             session.Lng, session.MinimumPlayers, session.ShortageCheckMinutes,
-            session.ShortageReminderAt, session.ShortageReminderSent, session.NotHeldAt, session.AdvanceEnabled, session.AdvanceAmount
+            session.ShortageReminderAt, session.ShortageReminderSent, session.NotHeldAt, session.AdvanceEnabled, session.AdvanceAmount, session.PlayersPerTeam
         );
 
         return Result.Success(new SessionDetailResponse(sessionDto, confirmedBookings, waitingBookings, activeRecruitment));

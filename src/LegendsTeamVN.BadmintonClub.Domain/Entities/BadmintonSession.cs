@@ -16,6 +16,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     public int CourtCount { get; private set; }
     public int TargetPlayerPerCourt { get; private set; }
     public int MaxPlayers { get; private set; }
+    public int PlayersPerTeam { get; private set; } = 2;
     public DateTime DeadlineBooking { get; private set; }
     public DateTime? AttendanceCompletedAt { get; private set; }
     public Guid? AttendanceCompletedBy { get; private set; }
@@ -83,9 +84,12 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         SessionStatus status = SessionStatus.OPEN,
         string? address = null,
         decimal? lat = null,
-        decimal? lng = null)
+        decimal? lng = null,
+        int playersPerTeam = 2)
     {
         Id = Guid.NewGuid();
+        if (playersPerTeam is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(playersPerTeam));
+        PlayersPerTeam = playersPerTeam;
         GroupId = groupId;
         Title = title;
         StartTime = startTime;
@@ -229,7 +233,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public bool CanStartRotation(DateTime now) => !RotationStartedAt.HasValue && CanEditAttendance(now) &&
         (Status == SessionStatus.PLAYING || StartTime <= now) &&
-        AttendanceCompletedAt.HasValue && Bookings.Count(b => IsPlayerReady(b.UserId, now)) >= 4;
+        AttendanceCompletedAt.HasValue && Bookings.Count(b => IsPlayerReady(b.UserId, now)) >= PlayersPerTeam * 2;
 
     public Result ChangeAttendance(Guid userId, BookingStatus status, Guid actorId, DateTime now, bool generateProposals = true)
     {
@@ -338,7 +342,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         ScheduleShortageCheck();
     }
 
-    public Result ChangeOperationalStatus(SessionStatus target, bool confirmRemainingNoShows, Guid actorId, DateTime now)
+    public Result ChangeOperationalStatus(SessionStatus target, bool confirmRemainingNoShows, Guid actorId, DateTime now, int? playersPerTeam = null)
     {
         if (RotationStartedAt.HasValue && target == SessionStatus.OPEN)
             return Result.Failure(Error.Conflict("Rotation.RegistrationLocked", "Không thể mở lại đăng ký sau khi bắt đầu điều phối."));
@@ -346,6 +350,17 @@ public partial class BadmintonSession : AggregateRoot<Guid>
             return Result.Failure(Error.Conflict("Rotation.StartMatchRequired", "Hãy bắt đầu trận đầu tiên để chuyển buổi sang đang chơi."));
         if (!CanTransitionTo(target))
             return Result.Failure(Error.Conflict("Session.InvalidTransition", "Không thể chuyển trạng thái buổi chơi về bước trước sau khi đã bắt đầu hoặc chốt buổi."));
+        if (target == SessionStatus.LOCKED && Status == SessionStatus.OPEN && ConfirmedPlayerCount() == 0)
+            return Result.Failure(Error.Conflict("Session.NoConfirmedPlayers", "Chưa có người đăng ký chính thức, không thể chốt danh sách."));
+        if (target == SessionStatus.PLAYING && Status != SessionStatus.PLAYING)
+        {
+            var mode = playersPerTeam ?? PlayersPerTeam;
+            if (mode is not (1 or 2))
+                return Result.Failure(Error.Validation("Session.InvalidMatchMode", "Chế độ thi đấu không hợp lệ."));
+            if (ConfirmedPlayerCount() < mode * 2)
+                return Result.Failure(Error.Conflict("Session.NotEnoughPlayers", $"Cần ít nhất {mode * 2} người đã xác nhận để bắt đầu buổi chơi."));
+            PlayersPerTeam = mode;
+        }
 
         var hasAnyBookings = Bookings.Any(b => !b.IsDeleted);
         if (target is SessionStatus.CALCULATED or SessionStatus.COMPLETED && hasAnyBookings && !PublishedPreviewId.HasValue)
@@ -505,8 +520,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         if (allowed.IsFailure) return allowed;
         if (actorId == Guid.Empty || !AttendanceCompletedAt.HasValue)
             return Result.Failure(Error.Conflict("Rotation.AttendanceIncomplete", "Cần hoàn tất điểm danh trước khi điều phối."));
-        if (MatchRotationEngine.Candidates(this, now).Count < 4 || !HasFreeCourt())
-            return Result.Failure(Error.Conflict("Rotation.NotEnoughPlayers", "Cần sân trống và ít nhất 4 người sẵn sàng."));
+        if (MatchRotationEngine.Candidates(this, now).Count < PlayersPerTeam * 2 || !HasFreeCourt())
+            return Result.Failure(Error.Conflict("Rotation.NotEnoughPlayers", $"Cần sân trống và ít nhất {PlayersPerTeam * 2} người sẵn sàng."));
         RotationStartedAt = now;
         RotationStartedBy = actorId;
         if (Status == SessionStatus.OPEN) Status = SessionStatus.LOCKED;
@@ -532,9 +547,9 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     public Result UpdateManualLineup(Guid matchId, IReadOnlyCollection<Guid>? teamA,
         IReadOnlyCollection<Guid>? teamB, long expectedRotationVersion, DateTime now)
     {
-        if (teamA is null || teamB is null || teamA.Count != 2 || teamB.Count != 2 ||
-            teamA.Concat(teamB).Any(id => id == Guid.Empty) || teamA.Concat(teamB).Distinct().Count() != 4 || expectedRotationVersion < 0)
-            return Result.Failure(Error.Validation("Rotation.InvalidLineup", "Cần 4 người khác nhau, mỗi đội đúng 2 người và version hợp lệ."));
+        if (teamA is null || teamB is null || teamA.Count != PlayersPerTeam || teamB.Count != PlayersPerTeam ||
+            teamA.Concat(teamB).Any(id => id == Guid.Empty) || teamA.Concat(teamB).Distinct().Count() != PlayersPerTeam * 2 || expectedRotationVersion < 0)
+            return Result.Failure(Error.Validation("Rotation.InvalidLineup", "Đội hình không phù hợp chế độ thi đấu hoặc version không hợp lệ."));
         var allowed = ValidateRotation(now);
         if (allowed.IsFailure) return allowed;
         if (!RotationStartedAt.HasValue)
@@ -758,8 +773,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     }
 
     private bool ValidProposal(SessionMatch match, DateTime now) => match.CourtNumber >= 1 && match.CourtNumber <= CourtCount &&
-        match.Players.Count == 4 && match.Players.Select(p => p.UserId).Distinct().Count() == 4 &&
-        match.Players.Count(p => p.SideTeam == SideTeam.TEAM_A) == 2 && match.Players.Count(p => p.SideTeam == SideTeam.TEAM_B) == 2 &&
+        match.Players.Count == PlayersPerTeam * 2 && match.Players.Select(p => p.UserId).Distinct().Count() == PlayersPerTeam * 2 &&
+        match.Players.Count(p => p.SideTeam == SideTeam.TEAM_A) == PlayersPerTeam && match.Players.Count(p => p.SideTeam == SideTeam.TEAM_B) == PlayersPerTeam &&
         match.Players.All(p => Bookings.Any(b => b.UserId == p.UserId && MatchRotationEngine.IsEligible(b)) &&
             MatchRotationEngine.HasRested(this, p.UserId, now));
 
@@ -776,8 +791,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         foreach (var court in Enumerable.Range(1, CourtCount))
         {
             if (Matches.Any(m => !m.IsDeleted && m.CourtNumber == court && m.Status is MatchStatus.WAITING or MatchStatus.PLAYING)) continue;
-            var selected = MatchRotationEngine.Candidates(this, now).Take(4).ToList();
-            if (selected.Count < 4) break;
+            var selected = MatchRotationEngine.Candidates(this, now).Take(PlayersPerTeam * 2).ToList();
+            if (selected.Count < PlayersPerTeam * 2) break;
             var round = Matches.Where(m => m.CourtNumber == court).Select(m => m.RoundNumber).DefaultIfEmpty(0).Max() + 1;
             Matches.Add(SessionMatch.Propose(Id, court, round, MatchRotationEngine.Balance(selected)));
             changed = true;
