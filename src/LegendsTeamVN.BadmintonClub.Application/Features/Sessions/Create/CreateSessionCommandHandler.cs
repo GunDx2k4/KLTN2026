@@ -47,7 +47,8 @@ public sealed class CreateSessionCommandHandler(
             status: SessionStatus.OPEN,
             address: req.Address,
             lat: req.Lat,
-            lng: req.Lng
+            lng: req.Lng,
+            playersPerTeam: req.PlayersPerTeam
         );
 
         var configured = session.ConfigureShortage(req.MinimumPlayers, req.ShortageCheckMinutes, maxPlayers, false);

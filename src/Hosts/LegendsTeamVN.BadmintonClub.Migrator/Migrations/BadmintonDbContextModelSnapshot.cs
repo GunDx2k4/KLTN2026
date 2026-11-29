@@ -293,6 +293,12 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("not_held_at");
 
+                    b.Property<int>("PlayersPerTeam")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(2)
+                        .HasColumnName("players_per_team");
+
                     b.Property<decimal?>("PolicyDelta")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")

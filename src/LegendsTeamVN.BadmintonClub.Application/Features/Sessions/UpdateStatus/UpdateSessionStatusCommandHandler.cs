@@ -31,7 +31,7 @@ public sealed class UpdateSessionStatusCommandHandler(
             return Result.Failure(Error.Forbidden("Session.Forbidden", "Bạn không có quyền đổi trạng thái buổi chơi tại nhóm này."));
 
         var changed = session.ChangeOperationalStatus(request.Status, request.ConfirmRemainingNoShows,
-            actorId, clock.GetUtcNow().UtcDateTime);
+            actorId, clock.GetUtcNow().UtcDateTime, request.PlayersPerTeam);
         if (changed.IsFailure) return changed;
         sessionRepository.Update(session);
 

@@ -40,7 +40,9 @@ public static class RotationResponseMapper
                 .Select(p => session.Bookings.FirstOrDefault(b => b.UserId == p.UserId)?.User?.SkillLevel ?? SkillLevel.NB).ToArray();
             var skillsB = m.Players.Where(p => p.SideTeam == SideTeam.TEAM_B)
                 .Select(p => session.Bookings.FirstOrDefault(b => b.UserId == p.UserId)?.User?.SkillLevel ?? SkillLevel.NB).ToArray();
-            var score = skillsA.Length == 2 && skillsB.Length == 2 ? MatchRotationEngine.CalculateSkillBalance(skillsA, skillsB) : default;
+            var score = skillsA.Length == 2 && skillsB.Length == 2
+                ? MatchRotationEngine.CalculateSkillBalance(skillsA, skillsB)
+                : (TeamATotal: skillsA.Sum(s => (int)s), TeamBTotal: skillsB.Sum(s => (int)s), Difference: Math.Abs(skillsA.Sum(s => (int)s) - skillsB.Sum(s => (int)s)));
             return new(m.Id, m.CourtNumber, m.RoundNumber, m.Status,
             m.TimeStart, m.TimeEnd, m.Players.Select(p =>
             {
@@ -61,15 +63,15 @@ public static class RotationResponseMapper
         var unassigned = MatchRotationEngine.Unassigned(session).Count;
         var open = session.CanEditAttendance(now) && (session.Status == SessionStatus.PLAYING || session.StartTime <= now);
         var canGenerate = session.RotationStartedAt.HasValue && session.CanEditAttendance(now) &&
-            (session.Status == SessionStatus.PLAYING || session.StartTime <= now) && session.HasFreeCourt() && available >= 2;
+            (session.Status == SessionStatus.PLAYING || session.StartTime <= now) && session.HasFreeCourt() && available >= session.PlayersPerTeam * 2;
         return new(session.Id, session.Status, session.RotationVersion, now, session.RotationStartedAt,
             session.CanStartRotation(now) && session.HasFreeCourt(), canGenerate,
-            open && session.HasFreeCourt() && available < 2 ? (unassigned >= 2 ? "PlayersCoolingDown" : "NotEnoughPlayers") : null,
+            open && session.HasFreeCourt() && available < session.PlayersPerTeam * 2 ? (unassigned >= session.PlayersPerTeam * 2 ? "PlayersCoolingDown" : "NotEnoughPlayers") : null,
             Enumerable.Range(1, session.CourtCount).Select(c =>
             {
                 var m = active.FirstOrDefault(x => x.CourtNumber == c);
                 return new RotationCourtResponse(c, m is null ? "Empty" : m.Status == MatchStatus.WAITING ? "Proposed" : "Playing", m is null ? null : Match(m));
             }).ToList(), session.Bookings.Where(MatchRotationEngine.IsCheckedInParticipant).Select(b => Player(b)).ToList(),
-            MatchRotationEngine.MinRestMinutes, session.NextProposalCheckAt, available, unassigned - available);
+            MatchRotationEngine.MinRestMinutes, session.NextProposalCheckAt, available, unassigned - available, session.PlayersPerTeam);
     }
 }

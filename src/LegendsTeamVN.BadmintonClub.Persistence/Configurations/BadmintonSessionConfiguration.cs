@@ -11,6 +11,7 @@ public class BadmintonSessionConfiguration : IEntityTypeConfiguration<BadmintonS
         builder.Property(s => s.NextProposalCheckAt).HasColumnName("next_proposal_check_at");
         builder.HasIndex(s => s.NextProposalCheckAt).HasFilter("next_proposal_check_at IS NOT NULL AND NOT \"IsDeleted\"");
         builder.ToTable("badminton_session");
+        builder.Property(s => s.PlayersPerTeam).HasColumnName("players_per_team").HasDefaultValue(2);
         builder.Property(s => s.AdvanceEnabled).HasColumnName("advance_enabled");
         builder.Property(s => s.AdvanceAmount).HasColumnName("advance_amount").HasPrecision(18, 2);
         builder.HasMany(s => s.AdvancePayments).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);

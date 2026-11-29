@@ -49,6 +49,42 @@ public sealed class SessionClosingTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(BookingStatus.WAITING)]
+    [InlineData(BookingStatus.ABSENT)]
+    public async Task CannotLockWithoutAnOfficialPlayer(BookingStatus? status)
+    {
+        var f = new Fixture();
+        if (status.HasValue) f.Add(status.Value);
+        var result = await f.Handler.Handle(new(f.Session.Id, SessionStatus.LOCKED), default);
+        Assert.Equal("Session.NoConfirmedPlayers", result.Error.Code);
+        Assert.Equal(SessionStatus.OPEN, f.Session.Status);
+        f.Repository.Verify(r => r.Update(It.IsAny<BadmintonSession>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeletedBookingDoesNotAllowLocking()
+    {
+        var f = new Fixture();
+        f.Session.Bookings.Add(new DeletedBooking(f.Session.Id));
+        var result = await f.Handler.Handle(new(f.Session.Id, SessionStatus.LOCKED), default);
+        Assert.Equal("Session.NoConfirmedPlayers", result.Error.Code);
+        Assert.Equal(SessionStatus.OPEN, f.Session.Status);
+    }
+
+    [Theory]
+    [InlineData(BookingStatus.CONFIRMED)]
+    [InlineData(BookingStatus.CHECKED_IN)]
+    public async Task CanLockWithAnOfficialPlayer(BookingStatus status)
+    {
+        var f = new Fixture();
+        f.Add(status);
+        var result = await f.Handler.Handle(new(f.Session.Id, SessionStatus.LOCKED), default);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(SessionStatus.LOCKED, f.Session.Status);
+    }
+
+    [Theory]
     [InlineData(SessionStatus.CALCULATED)]
     [InlineData(SessionStatus.COMPLETED)]
     public async Task ClosingRequiresSettlementApprovalWithoutChangingAttendance(SessionStatus status)

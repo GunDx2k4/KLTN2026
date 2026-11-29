@@ -26,7 +26,7 @@ public static class PersonalMatchSchedulePolicy
         var reason = state is "Playing" or "Proposed" ? state : phase != "Active" ? phase :
             booking.IsRotationPaused ? "Paused" : cooldown > 0 ? "CoolingDown" : "Ready";
         var estimate = reason == "Proposed" ? "AwaitingHostStart" : reason != "Ready" ? reason :
-            !session.HasFreeCourt() ? "AwaitingCourt" : candidates.Count < 2 ? "NotEnoughPlayers" : "NoProposal";
+            !session.HasFreeCourt() ? "AwaitingCourt" : candidates.Count < session.PlayersPerTeam * 2 ? "NotEnoughPlayers" : "NoProposal";
         var source = PauseSource(booking);
         return new(phase, state, current, next, restStart,
             restStart.HasValue ? (long)Math.Max(0, Math.Floor((now - restStart.Value).TotalSeconds)) : null,

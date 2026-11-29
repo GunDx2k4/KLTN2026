@@ -39,6 +39,59 @@ public sealed class RotationTests
     }
 
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, true)]
+    public void StartingDoublesSessionRequiresFourConfirmedPlayers(int players, bool allowed)
+    {
+        var session = Session(players);
+        var result = session.ChangeOperationalStatus(SessionStatus.PLAYING, false, Actor, Now);
+        Assert.Equal(allowed, result.IsSuccess);
+        Assert.Equal(allowed ? SessionStatus.PLAYING : SessionStatus.OPEN, session.Status);
+        if (!allowed) Assert.Equal("Session.NotEnoughPlayers", result.Error.Code);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void SinglesRequiresTwoPlayersAndCreatesOneOnOneMatch(int players, bool allowed)
+    {
+        var session = Session(players);
+        var result = session.ChangeOperationalStatus(SessionStatus.PLAYING, false, Actor, Now, 1);
+        Assert.Equal(allowed, result.IsSuccess);
+        if (!allowed) return;
+        Assert.Equal(1, session.PlayersPerTeam);
+        Assert.True(session.InitializeRotation(Actor, Now).IsSuccess);
+        var match = Assert.Single(session.Matches);
+        Assert.Equal(2, match.Players.Count);
+        Assert.Single(match.Players, p => p.SideTeam == SideTeam.TEAM_A);
+        Assert.Single(match.Players, p => p.SideTeam == SideTeam.TEAM_B);
+        Assert.True(session.StartRotationMatch(match.Id, Now).IsSuccess);
+        Assert.True(session.FinishRotationMatch(match.Id, Now.AddMinutes(1)).IsSuccess);
+        if (players == 3)
+        {
+            var waiting = session.Bookings.Single(b => match.Players.All(p => p.UserId != b.UserId));
+            session.ProcessScheduledRotation(Now.AddMinutes(6), true);
+            var next = session.Matches.Single(m => m.Status == MatchStatus.WAITING);
+            Assert.Contains(next.Players, p => p.UserId == waiting.UserId);
+        }
+    }
+
+    [Fact]
+    public void SessionCreatedAsSinglesKeepsItsModeWhenStarted()
+    {
+        var session = new BadmintonSession(Guid.NewGuid(), "Singles", Now.AddMinutes(-10), Now.AddHours(1), "Court", playersPerTeam: 1);
+        Add(session, 0);
+        Add(session, 1);
+        Assert.True(session.ConfigureShortage(2, 120, 6, false).IsSuccess);
+        Assert.True(session.ChangeOperationalStatus(SessionStatus.PLAYING, false, Actor, Now).IsSuccess);
+        Assert.Equal(1, session.PlayersPerTeam);
+    }
+
+    [Theory]
     [InlineData(4, 1, 1)]
     [InlineData(10, 3, 2)]
     [InlineData(12, 2, 2)]

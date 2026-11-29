@@ -22,15 +22,21 @@ public partial class BadmintonSession
 
     public Result ConfigureShortage(int? minimumPlayers, int? checkMinutes, int capacity, bool startChanged)
     {
-        var minimum = minimumPlayers ?? MinimumPlayers ?? (checkMinutes.HasValue ? 4 : (int?)null);
+        var minimum = minimumPlayers ?? MinimumPlayers ?? (checkMinutes.HasValue ? PlayersPerTeam * 2 : (int?)null);
         var minutes = checkMinutes ?? ShortageCheckMinutes ?? (minimum.HasValue ? 120 : (int?)null);
         if (minimum is null && minutes is null) return Result.Success();
-        if (minimum is null || minimum < 4 || minimum > capacity || minutes is null or < 1)
+        if (minimum is null || minimum < PlayersPerTeam * 2 || minimum > capacity || minutes is null or < 1)
             return Result.Failure(Error.Validation("Session.InvalidShortageSettings",
-                "Số người tối thiểu phải từ 4 đến sức chứa và mốc kiểm tra phải trước giờ chơi."));
+                $"Số người tối thiểu phải từ {PlayersPerTeam * 2} đến sức chứa và mốc kiểm tra phải trước giờ chơi."));
         MinimumPlayers = minimum;
         ShortageCheckMinutes = minutes;
-        if (startChanged) ShortageReminderAt = null;
+        if (startChanged)
+        {
+            ShortageReminderAt = null;
+            ShortageReminderSent = false;
+            ShortageInitialChecked = false;
+            ShortageFinalChecked = false;
+        }
         return Result.Success();
     }
 

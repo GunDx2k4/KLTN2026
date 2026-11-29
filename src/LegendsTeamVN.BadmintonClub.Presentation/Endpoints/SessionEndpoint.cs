@@ -409,7 +409,7 @@ public class SessionEndpoint : EndpointGroupBase
         [FromBody] UpdateSessionStatusRequest request,
         ISender sender)
     {
-        var command = new UpdateSessionStatusCommand(sessionId, request.Status, request.ConfirmRemainingNoShows);
+        var command = new UpdateSessionStatusCommand(sessionId, request.Status, request.ConfirmRemainingNoShows, request.PlayersPerTeam);
         var result = await sender.Send(command);
         return result.Match(Results.NoContent);
     }

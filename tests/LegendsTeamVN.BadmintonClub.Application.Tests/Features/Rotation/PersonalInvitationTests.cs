@@ -19,6 +19,18 @@ public sealed class PersonalInvitationTests
     private static MatchInvitationRoster Roster() => new(Guid.NewGuid(), Guid.NewGuid(), 2, DateTime.UtcNow,
         [new(Guid.NewGuid(), "A one", SideTeam.TEAM_A), new(Guid.NewGuid(), "A two", SideTeam.TEAM_A),
          new(Guid.NewGuid(), "B one", SideTeam.TEAM_B), new(Guid.NewGuid(), "B two", SideTeam.TEAM_B)]);
+
+    [Fact]
+    public void SinglesInvitationHasOneOpponentAndNoTeammate()
+    {
+        var roster = Roster();
+        roster = roster with { Players = [roster.Players[0], roster.Players[2]] };
+        var change = new RotationChangedDomainEvent(roster.SessionId, 1, DateTime.UtcNow, roster.MatchId, 2, []);
+        var invitation = MatchInvitationMapper.Map(change, roster, roster.Players[0].UserId);
+        Assert.Null(invitation.Teammate);
+        Assert.Equal(roster.Players[1].UserId, Assert.Single(invitation.Opponents).UserId);
+        Assert.DoesNotContain("Bạn cặp", MatchInvitationMapper.Body(invitation));
+    }
     [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)]
     public void EachPlayerGetsTheirOwnPartnerAndOtherTeam(int index)

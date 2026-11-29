@@ -30,5 +30,6 @@ public sealed record SessionResponse(
     bool ShortageReminderSent = false,
     DateTime? NotHeldAt = null,
     bool AdvanceEnabled = false,
-    decimal? AdvanceAmount = null
+    decimal? AdvanceAmount = null,
+    int PlayersPerTeam = 2
 );
