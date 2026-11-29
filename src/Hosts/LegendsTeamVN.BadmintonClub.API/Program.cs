@@ -8,6 +8,7 @@ using LegendsTeamVN.Core.Infrastructure.DependencyInjection.Extensions;
 using LegendsTeamVN.Core.Presentation.DependencyInjection.Extensions;
 using LegendsTeamVN.Core.Presentation.Extensions;
 using LegendsTeamVN.Core.Utilities.Options;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 // Hub browser transports carry a token in the query string. Never persist those request log events.
@@ -52,6 +53,13 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 });
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
@@ -65,7 +73,10 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-app.UseCors();
+app.UseForwardedHeaders();
+
+// Use Global Exception Handler
+app.UseExceptionHandler();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -73,13 +84,12 @@ if (app.Environment.IsDevelopment())
     app.UseCoreSwagger();
 }
 
-if (!app.Environment.IsDevelopment())
-{
-    app.UseHttpsRedirection();
-}
+app.UseRouting();
 
-// Use Global Exception Handler
-app.UseExceptionHandler();
+app.UseCors();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 // Map all Minimal API endpoints automatically
 app.MapEndpoints();

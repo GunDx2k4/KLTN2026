@@ -155,56 +155,82 @@ public sealed class VoteBookingCommandHandler(
                     .ToListAsync(cancellationToken);
 
                 var hostMembers = allMembers
-                    .Where(m => m.RoleEntity != null && (m.RoleEntity.RoleName.Contains("Host", StringComparison.OrdinalIgnoreCase) || !m.RoleEntity.IsDefault))
+                    .Where(m => m.RoleEntity != null && (m.RoleEntity.RoleName.Equals("Host", StringComparison.OrdinalIgnoreCase) ||
+                                                         m.RoleEntity.RoleName.Contains("Host", StringComparison.OrdinalIgnoreCase) ||
+                                                         m.RoleEntity.RoleName.Contains("Chủ nhiệm", StringComparison.OrdinalIgnoreCase)))
                     .ToList();
 
                 if (hostMembers.Count == 0)
                 {
-                    hostMembers = allMembers;
+                    hostMembers = allMembers.Where(m => m.RoleEntity != null && !m.RoleEntity.IsDefault).ToList();
                 }
 
                 if (hostMembers.Count > 0)
                 {
-                    var isWaiting = booking.Status == BookingStatus.WAITING;
-                    var notifTitle = isWaiting
-                        ? $"Có người đăng ký vào hàng đợi ({session.Title})"
-                        : $"Có người chơi tham gia ({session.Title})";
-                    var notifContent = isWaiting
-                        ? $"{user.FullName} vừa đăng ký vào hàng đợi (#{booking.QueueOrder}) cho buổi chơi \"{session.Title}\". Vui lòng xét duyệt."
-                        : $"{user.FullName} vừa đăng ký tham gia buổi chơi \"{session.Title}\".";
-
-                    foreach (var host in hostMembers)
-                    {
-                        var notification = new Notification(
-                            userId: host.UserId,
-                            title: notifTitle,
-                            content: notifContent,
-                            type: NotificationType.SESSION,
-                            referenceType: "Session",
-                            referenceId: session.Id
-                        );
-                        notificationRepository.Add(notification);
-                    }
-
                     var hostUserIds = hostMembers.Select(h => h.UserId).Distinct().ToList();
-                    var tokens = await deviceRepository.GetActiveTokensByUserIdsAsync(hostUserIds, cancellationToken);
-                    var validTokens = tokens.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.Ordinal).ToList();
 
-                    if (validTokens.Count > 0)
+                    // Khử trùng lặp: Chỉ thông báo 1 lần duy nhất cho chủ host, tránh spam lặp lại
+                    var alreadyNotified = await notificationRepository
+                        .FindAll(n => hostUserIds.Contains(n.UserId) && n.ReferenceId == session.Id && n.Content.Contains(user.FullName))
+                        .AnyAsync(cancellationToken);
+
+                    if (!alreadyNotified)
                     {
-                        var data = new Dictionary<string, string>
-                        {
-                            ["sessionId"] = session.Id.ToString(),
-                            ["type"] = "SESSION"
-                        };
+                        var isWaiting = booking.Status == BookingStatus.WAITING;
+                        var isGuest = !isClubMember || booking.RecruitmentId != null;
 
-                        await notificationService.SendMulticastNotificationAsync(
-                            validTokens,
-                            notifTitle,
-                            notifContent,
-                            data,
-                            cancellationToken
-                        );
+                        string notifTitle;
+                        string notifContent;
+                        NotificationType notifType;
+
+                        if (isGuest || isWaiting)
+                        {
+                            notifTitle = $"📋 Khách vãng lai đăng ký cần duyệt ({session.Title})";
+                            var phoneInfo = !string.IsNullOrWhiteSpace(user.PhoneNumber) ? $" (SĐT: {user.PhoneNumber})" : "";
+                            notifContent = $"Khách vãng lai {user.FullName}{phoneInfo} vừa đăng ký giữ chỗ (Hàng đợi #{booking.QueueOrder}) cho buổi chơi \"{session.Title}\". Vui lòng vào danh sách để xét duyệt.";
+                            notifType = NotificationType.GUEST_RECRUIT;
+                        }
+                        else
+                        {
+                            notifTitle = $"🏸 Có người chơi tham gia ({session.Title})";
+                            var currentConfirmed = session.Bookings.Count(RecruitmentRules.OccupiesSlot);
+                            notifContent = $"Hội viên {user.FullName} vừa đăng ký tham gia buổi chơi \"{session.Title}\" ({currentConfirmed}/{session.MaxPlayers} slot chính thức).";
+                            notifType = NotificationType.SESSION;
+                        }
+
+                        foreach (var host in hostMembers)
+                        {
+                            var notification = new Notification(
+                                userId: host.UserId,
+                                title: notifTitle,
+                                content: notifContent,
+                                type: notifType,
+                                referenceType: "Session",
+                                referenceId: session.Id
+                            );
+                            notificationRepository.Add(notification);
+                        }
+
+                        var tokens = await deviceRepository.GetActiveTokensByUserIdsAsync(hostUserIds, cancellationToken);
+                        var validTokens = tokens.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.Ordinal).ToList();
+
+                        if (validTokens.Count > 0)
+                        {
+                            var data = new Dictionary<string, string>
+                            {
+                                ["sessionId"] = session.Id.ToString(),
+                                ["type"] = notifType == NotificationType.GUEST_RECRUIT ? "GUEST_RECRUIT" : "SESSION",
+                                ["bookingId"] = booking.Id.ToString()
+                            };
+
+                            await notificationService.SendMulticastNotificationAsync(
+                                validTokens,
+                                notifTitle,
+                                notifContent,
+                                data,
+                                cancellationToken
+                            );
+                        }
                     }
                 }
             }
