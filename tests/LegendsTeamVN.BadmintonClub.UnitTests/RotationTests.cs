@@ -335,6 +335,7 @@ public sealed class RotationTests
     public void CompletedSessionCannotBeDeletedOrCancelled()
     {
         var s = Session();
+        SettlementTestData.Publish(s, Actor, s.EndTime);
         s.UpdateStatus(SessionStatus.COMPLETED);
         var result = s.PrepareRotationDeletion(Now, "host");
         Assert.True(result.IsFailure);
