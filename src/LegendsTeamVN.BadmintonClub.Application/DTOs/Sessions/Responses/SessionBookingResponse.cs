@@ -15,5 +15,7 @@ public sealed record SessionBookingResponse(
     DateTime BookedAt,
     DateTime? CheckinAt,
     Guid? RecruitmentId,
-    short Gender = 1
+    short Gender = 1,
+    bool? IsNextEligible = null,
+    string? IneligibilityReason = null
 );

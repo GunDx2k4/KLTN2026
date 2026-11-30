@@ -16,6 +16,7 @@ public partial class SessionBooking : AggregateRoot<Guid>
 
     public int QueueOrder { get; private set; }
     public DateTime BookedAt { get; private set; }
+    public DateTime QueueEnteredAt { get; private set; }
     public DateTime? CheckinAt { get; private set; }
     public DateTime? AttendanceMarkedAt { get; private set; }
     public Guid? AttendanceMarkedBy { get; private set; }
@@ -43,6 +44,7 @@ public partial class SessionBooking : AggregateRoot<Guid>
         Status = status;
         QueueOrder = queueOrder;
         BookedAt = DateTime.UtcNow;
+        QueueEnteredAt = BookedAt;
     }
 
     public SessionBooking(
@@ -103,6 +105,14 @@ public partial class SessionBooking : AggregateRoot<Guid>
     public void UpdateQueueOrder(int order)
     {
         QueueOrder = order;
+    }
+
+    public void RestartBooking(DateTime utcNow)
+    {
+        if (Status != BookingStatus.ABSENT || utcNow.Kind != DateTimeKind.Utc)
+            throw new InvalidOperationException("Chỉ có thể đăng ký lại lượt đã hủy bằng thời gian UTC.");
+        BookedAt = utcNow;
+        QueueEnteredAt = utcNow;
     }
 
     public void AssignRecruitment(Guid? recruitmentId) => RecruitmentId = recruitmentId;

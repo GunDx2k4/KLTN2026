@@ -11,5 +11,7 @@ public sealed record UpdateSessionRequest(
     int? MinimumPlayers = null,
     int? ShortageCheckMinutes = null,
     bool? AdvanceEnabled = null,
-    decimal? AdvanceAmount = null
+    decimal? AdvanceAmount = null,
+    bool? EarlyBookingEnabled = null,
+    int? EarlyBookingMinutes = null
 );

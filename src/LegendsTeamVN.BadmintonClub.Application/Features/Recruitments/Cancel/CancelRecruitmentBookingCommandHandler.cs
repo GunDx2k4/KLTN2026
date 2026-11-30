@@ -4,6 +4,8 @@ using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Identity.Abstractions;
 using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Priority;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Recruitments.Cancel;
 
@@ -12,7 +14,9 @@ public sealed class CancelRecruitmentBookingCommandHandler(
     ISessionRepository sessionRepository,
     IBookingRepository bookingRepository,
     ICurrentUserService currentUserService,
-    TimeProvider clock) : ICommandHandler<CancelRecruitmentBookingCommand>
+    TimeProvider clock,
+    IBookingPriorityRepository? priorities = null,
+    INotificationRepository? notifications = null, IOutboxRepository? outbox = null) : ICommandHandler<CancelRecruitmentBookingCommand>
 {
     public async Task<Result> Handle(CancelRecruitmentBookingCommand request, CancellationToken cancellationToken)
     {
@@ -35,7 +39,7 @@ public sealed class CancelRecruitmentBookingCommandHandler(
         var now = clock.GetUtcNow().UtcDateTime;
         if (session.Status != SessionStatus.OPEN || now >= session.StartTime)
             return Result.Failure(Error.Conflict("Attendance.ManagedByHost", "Buổi chơi đã bắt đầu. Hãy liên hệ Host hoặc Thủ quỹ để thay đổi điểm danh."));
-        var booking = session.Bookings.FirstOrDefault(b => b.RecruitmentId == request.RecruitmentId && b.UserId == userId.Value &&
+        var booking = session.Bookings.FirstOrDefault(b => !b.IsDeleted && b.RecruitmentId == request.RecruitmentId && b.UserId == userId.Value &&
             (b.Status is BookingStatus.WAITING or BookingStatus.CONFIRMED));
 
         if (booking is null)
@@ -44,6 +48,7 @@ public sealed class CancelRecruitmentBookingCommandHandler(
         }
 
         var cancelledQueueOrder = booking.QueueOrder;
+        var wasConfirmed = booking.Status == BookingStatus.CONFIRMED;
 
         if (booking.Status == BookingStatus.CONFIRMED)
         {
@@ -58,7 +63,24 @@ public sealed class CancelRecruitmentBookingCommandHandler(
 
         bookingRepository.Update(booking);
 
-        if (cancelledQueueOrder > 0)
+        if (priorities != null)
+        {
+            var waiting = await BookingPriorityService.OrderAsync(session, priorities, now, cancellationToken);
+            if (wasConfirmed && now < session.DeadlineBooking && session.Bookings.Count(b => b.OccupiesSlot()) < session.MaxPlayers)
+            {
+                foreach (var candidate in waiting)
+                {
+                    if (!await BookingPriorityService.CanPromoteAsync(session, candidate, bookingRepository, cancellationToken, priorities)) continue;
+                    candidate.UpdateStatus(BookingStatus.CONFIRMED);
+                    candidate.UpdateQueueOrder(0);
+                    bookingRepository.Update(candidate);
+                    BookingPromotionNotification.Enqueue(session, candidate, notifications, outbox, now);
+                    break;
+                }
+            }
+            BookingPriorityService.Reindex(waiting, bookingRepository);
+        }
+        else if (cancelledQueueOrder > 0)
         {
             var remainingWaiting = session.Bookings
                 .Where(b => b.Status == BookingStatus.WAITING && b.QueueOrder > cancelledQueueOrder && b.Id != booking.Id)

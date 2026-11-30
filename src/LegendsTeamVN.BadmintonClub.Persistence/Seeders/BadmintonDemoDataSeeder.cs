@@ -4,6 +4,8 @@ using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.Core.Application.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using LegendsTeamVN.BadmintonClub.Domain.Services;
+using LegendsTeamVN.BadmintonClub.Persistence.Repositories;
 
 namespace LegendsTeamVN.BadmintonClub.Persistence.Seeders;
 
@@ -61,7 +63,7 @@ public class BadmintonDemoDataSeeder(
                 code: "CLB-CAUGIAY"
             );
             await dbContext.ClubGroups.AddAsync(club1, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             var (c1Host, c1Deputy, c1Treasurer, c1Member, c1Guest) = await CreateClubRolesAsync(club1, allPermissions, cancellationToken);
 
@@ -108,7 +110,7 @@ public class BadmintonDemoDataSeeder(
                 code: "CLB-DONGDA"
             );
             await dbContext.ClubGroups.AddAsync(club2, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             var (c2Host, c2Deputy, c2Treasurer, c2Member, c2Guest) = await CreateClubRolesAsync(club2, allPermissions, cancellationToken);
 
@@ -148,7 +150,7 @@ public class BadmintonDemoDataSeeder(
                 code: "CLB-HOTAY"
             );
             await dbContext.ClubGroups.AddAsync(club3, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             var (c3Host, _, _, c3Member, _) = await CreateClubRolesAsync(club3, allPermissions, cancellationToken);
             dbContext.GroupMembers.AddRange(
@@ -182,7 +184,7 @@ public class BadmintonDemoDataSeeder(
                 code: "CLB-BKXD"
             );
             await dbContext.ClubGroups.AddAsync(club4, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             var (c4Host, _, _, c4Member, _) = await CreateClubRolesAsync(club4, allPermissions, cancellationToken);
             dbContext.GroupMembers.AddRange(
@@ -220,7 +222,7 @@ public class BadmintonDemoDataSeeder(
                 code: "CLB-HADONG"
             );
             await dbContext.ClubGroups.AddAsync(club5, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             var (c5Host, _, _, c5Member, _) = await CreateClubRolesAsync(club5, allPermissions, cancellationToken);
             dbContext.GroupMembers.AddRange(
@@ -252,7 +254,7 @@ public class BadmintonDemoDataSeeder(
                 code: "CLB-THANHXUAN"
             );
             await dbContext.ClubGroups.AddAsync(club6, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             var (c6Host, _, _, c6Member, _) = await CreateClubRolesAsync(club6, allPermissions, cancellationToken);
             dbContext.GroupMembers.AddRange(
@@ -284,7 +286,7 @@ public class BadmintonDemoDataSeeder(
             );
             sOct06.CompleteAttendance(user1.Id, dOct06);
             await dbContext.BadmintonSessions.AddAsync(sOct06, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 CreateCheckedInBooking(sOct06.Id, user1.Id, user1.Id, dOct06),
@@ -316,7 +318,7 @@ public class BadmintonDemoDataSeeder(
             );
             sOct15.CompleteAttendance(user1.Id, dOct15);
             await dbContext.BadmintonSessions.AddAsync(sOct15, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 CreateCheckedInBooking(sOct15.Id, user1.Id, user1.Id, dOct15),
@@ -348,7 +350,7 @@ public class BadmintonDemoDataSeeder(
             );
             sOct21.CompleteAttendance(admin.Id, dOct21);
             await dbContext.BadmintonSessions.AddAsync(sOct21, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 CreateCheckedInBooking(sOct21.Id, admin.Id, admin.Id, dOct21),
@@ -379,7 +381,7 @@ public class BadmintonDemoDataSeeder(
                 status: SessionStatus.PLAYING
             );
             await dbContext.BadmintonSessions.AddAsync(sToday, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             var bAdmin = CreateCheckedInBooking(sToday.Id, admin.Id, admin.Id, dToday);
             var bU1 = CreateCheckedInBooking(sToday.Id, user1.Id, admin.Id, dToday);
@@ -405,7 +407,7 @@ public class BadmintonDemoDataSeeder(
                 status: SessionStatus.OPEN
             );
             await dbContext.BadmintonSessions.AddAsync(sTueBk, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 new SessionBooking(sTueBk.Id, user3.Id, null, BookingStatus.CONFIRMED, 0),
@@ -430,7 +432,7 @@ public class BadmintonDemoDataSeeder(
                 status: SessionStatus.OPEN
             );
             await dbContext.BadmintonSessions.AddAsync(sTueCg, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 new SessionBooking(sTueCg.Id, user1.Id, null, BookingStatus.CONFIRMED, 0),
@@ -457,7 +459,7 @@ public class BadmintonDemoDataSeeder(
                 status: SessionStatus.OPEN
             );
             await dbContext.BadmintonSessions.AddAsync(sWedDd, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 new SessionBooking(sWedDd.Id, admin.Id, null, BookingStatus.CONFIRMED, 0),
@@ -485,7 +487,7 @@ public class BadmintonDemoDataSeeder(
                 status: SessionStatus.OPEN
             );
             await dbContext.BadmintonSessions.AddAsync(sThuCg, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 new SessionBooking(sThuCg.Id, user1.Id, null, BookingStatus.CONFIRMED, 0),
@@ -513,7 +515,7 @@ public class BadmintonDemoDataSeeder(
                 status: SessionStatus.OPEN
             );
             await dbContext.BadmintonSessions.AddAsync(sSatTh, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
 
             dbContext.SessionBookings.AddRange(
                 new SessionBooking(sSatTh.Id, user2.Id, null, BookingStatus.CONFIRMED, 0),
@@ -552,13 +554,74 @@ public class BadmintonDemoDataSeeder(
                 new MemberReview(user2.Id, user1.Id, 5, "Nhiệt tình", "Đánh đôi công thủ toàn diện, bọc lót đồng đội rất tốt.")
             );
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveDemoChangesAsync(cancellationToken);
+            await SeedReputationExampleAsync(club1, [user1, user2, user3], cancellationToken);
             logger.LogInformation("Clean, logical monthly timeline seeded successfully for Hanoi badminton clubs.");
         }
         else
         {
             logger.LogInformation("Demo data already exists. Skipping.");
         }
+    }
+
+    private async Task SeedReputationExampleAsync(ClubGroup club, AppUser[] players, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var end = now.AddHours(-2);
+        var session = new BadmintonSession(club.Id, "Buổi mẫu đánh giá uy tín", end.AddHours(-2), end,
+            club.FixedVenueName ?? "Sân cầu lông", courtCount: 1, maxPlayers: 4);
+        foreach (var player in players)
+        {
+            var booking = new SessionBooking(session.Id, player.Id);
+            if (player.Id == players[2].Id)
+                booking.MarkNoShow(players[0].Id, end);
+            else
+                booking.MarkPresent(player.Id, session.StartTime);
+            session.Bookings.Add(booking);
+        }
+        var ids = players.Select(p => p.Id).ToArray();
+        var memberships = await dbContext.GroupMembers.Where(m => m.GroupId == club.Id && ids.Contains(m.UserId)).ToListAsync(cancellationToken);
+        var rule = await dbContext.GroupFeeRules.Where(r => r.GroupId == club.Id).OrderByDescending(r => r.AppliedAt).FirstAsync(cancellationToken);
+        var published = session.PublishSettlement(rule, players, memberships, new SettlementCosts(0, 0, 0, 0), [],
+            Guid.NewGuid(), new string('a', 64), players[0].Id, end);
+        if (published.IsFailure) throw new InvalidOperationException(published.Error.Message);
+        session.UpdateStatus(SessionStatus.COMPLETED);
+        var members = await dbContext.GroupMembers.Where(m => m.GroupId == club.Id && !m.IsDeleted && m.Status == ClubMemberStatus.ACTIVE &&
+                (m.MemberType == "MONTHLY" || m.MemberType == "DAILY") && m.User.IsActive && !m.User.IsDeleted)
+            .Select(m => m.RoleEntity.GroupId == club.Id && !m.RoleEntity.IsDeleted &&
+                m.RoleEntity.RolePermissions.Any(p => p.Permission.PermissionCode == GroupPermissions.Finance.LedgerView)).ToListAsync(cancellationToken);
+        var quality = new QualitySessionEvidence(0, 0, members.Count(x => x), members.Count, players.Length - 1, 0);
+        if (!session.AssessReputation(quality, session.Fees.ToArray(), [], [], now))
+            throw new InvalidOperationException("Không thể tạo bằng chứng uy tín cho buổi mẫu.");
+        session.ClearDomainEvents();
+        dbContext.BadmintonSessions.Add(session);
+        foreach (var booking in session.Bookings.Where(b => b.ReputationReviewEligible))
+            dbContext.GroupReviews.Add(GroupReview.CreateForSession(session, booking, booking.UserId == players[0].Id ? 5 : 4,
+                "Buổi mẫu để kiểm tra đánh giá và điểm uy tín.", now));
+        var repository = new ReputationRepository(dbContext);
+        var history = await repository.GetHistoriesAsync(ids, cancellationToken);
+        foreach (var player in players)
+        {
+            player.RebuildReputation(history[player.Id], now);
+            player.ClearDomainEvents();
+        }
+        var sources = await repository.GetQualitySourcesAsync(club.Id, cancellationToken);
+        club.RebuildQuality(sources.Ratings, sources.Sessions, now);
+        await SaveDemoChangesAsync(cancellationToken);
+    }
+
+    private async Task SaveDemoChangesAsync(CancellationToken cancellationToken)
+    {
+        var month = MonthlyContribution.CurrentMonth(DateTime.UtcNow);
+        var beginning = TimeZoneInfo.ConvertTimeToUtc(month.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified),
+            TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh"));
+        foreach (var entry in dbContext.ChangeTracker.Entries<GroupMember>()
+                     .Where(e => e.State == EntityState.Added && e.Entity.MemberType == "MONTHLY" && e.Entity.Status == ClubMemberStatus.ACTIVE))
+        {
+            entry.Property(m => m.JoinedAt).CurrentValue = beginning;
+            entry.Property(m => m.MonthlyMembershipSince).CurrentValue = beginning;
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private static SessionBooking CreateCheckedInBooking(Guid sessionId, Guid userId, Guid actorId, DateTime markedAt)
@@ -580,7 +643,7 @@ public class BadmintonDemoDataSeeder(
         var guestRole = new GroupRole(club.Id, "Khách vãng lai", "Người chơi tham gia giao lưu theo buổi", isDefault: false);
 
         dbContext.GroupRoles.AddRange(hostRole, deputyRole, treasurerRole, memberRole, guestRole);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
 
         // Assign permissions
         await GroupPermissionSeeder.AssignRolePermissionsAsync(dbContext, hostRole.Id, "Host", allPermissions, cancellationToken);
@@ -601,7 +664,7 @@ public class BadmintonDemoDataSeeder(
             dbContext.RolePermissions.Add(new RolePermission(deputyRole.Id, pid));
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
         return (hostRole, deputyRole, treasurerRole, memberRole, guestRole);
     }
 }

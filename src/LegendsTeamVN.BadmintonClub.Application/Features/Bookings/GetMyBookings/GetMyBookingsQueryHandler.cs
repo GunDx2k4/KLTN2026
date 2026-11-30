@@ -5,12 +5,14 @@ using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Identity.Abstractions;
 using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Bookings.GetMyBookings;
 
 public sealed class GetMyBookingsQueryHandler(
     IBookingRepository bookingRepository,
-    ICurrentUserService currentUserService) : IQueryHandler<GetMyBookingsQuery, List<MyBookingResponse>>
+    ICurrentUserService currentUserService,
+    IBookingPriorityRepository? priorities = null) : IQueryHandler<GetMyBookingsQuery, List<MyBookingResponse>>
 {
     public async Task<Result<List<MyBookingResponse>>> Handle(GetMyBookingsQuery request, CancellationToken cancellationToken)
     {
@@ -27,6 +29,20 @@ public sealed class GetMyBookingsQueryHandler(
             .OrderByDescending(b => b.Session.StartTime)
             .ToListAsync(cancellationToken);
 
+        var positions = new Dictionary<Guid, int>();
+        if (priorities != null)
+        {
+            var sessionIds = bookings.Where(b => b.Status == BookingStatus.WAITING).Select(b => b.SessionId).ToArray();
+            var waiting = await bookingRepository.FindAll(b => !b.IsDeleted && sessionIds.Contains(b.SessionId) && b.Status == BookingStatus.WAITING).ToListAsync(cancellationToken);
+            var now = DateTime.UtcNow;
+            foreach (var session in bookings.Where(b => b.Status == BookingStatus.WAITING))
+            {
+                var candidates = waiting.Where(b => b.SessionId == session.SessionId).ToList();
+                var ranks = await priorities.GetRanksAsync(session.Session.GroupId, candidates.Select(b => b.UserId).ToArray(), now, cancellationToken);
+                var sorted = candidates.OrderBy(b => ranks.GetValueOrDefault(b.UserId, 2)).ThenBy(b => b.QueueEnteredAt).ThenBy(b => b.Id).ToList();
+                positions[session.Id] = sorted.FindIndex(b => b.Id == session.Id) + 1;
+            }
+        }
         var response = bookings.Select(b => new MyBookingResponse(
             BookingId: b.Id,
             SessionId: b.SessionId,
@@ -39,7 +55,7 @@ public sealed class GetMyBookingsQueryHandler(
             CourtLocation: b.Session.CourtLocation,
             SessionStatus: b.Session.Status,
             BookingStatus: b.Status,
-            QueueOrder: b.QueueOrder,
+            QueueOrder: positions.GetValueOrDefault(b.Id, b.QueueOrder),
             FeePerMember: b.Session.FeePerMember,
             BookedAt: b.BookedAt,
             CheckinAt: b.CheckinAt,

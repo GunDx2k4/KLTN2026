@@ -5,12 +5,14 @@ using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Identity.Abstractions;
 using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Sessions.GetListByClub;
 
 public sealed class GetSessionsByClubQueryHandler(
     ISessionRepository sessionRepository,
-    ICurrentUserService currentUserService) : IQueryHandler<GetSessionsByClubQuery, List<SessionResponse>>
+    ICurrentUserService currentUserService,
+    IBookingPriorityRepository? priorities = null) : IQueryHandler<GetSessionsByClubQuery, List<SessionResponse>>
 {
     public async Task<Result<List<SessionResponse>>> Handle(GetSessionsByClubQuery request, CancellationToken cancellationToken)
     {
@@ -22,6 +24,9 @@ public sealed class GetSessionsByClubQueryHandler(
             .OrderByDescending(s => s.StartTime)
             .ToListAsync(cancellationToken);
 
+        var waiting = sessions.SelectMany(s => s.Bookings).Where(b => !b.IsDeleted && b.Status == BookingStatus.WAITING).ToList();
+        var ranks = priorities is null || waiting.Count == 0 ? null : await priorities.GetRanksAsync(request.ClubId,
+            waiting.Select(b => b.UserId).Distinct().ToArray(), DateTime.UtcNow, cancellationToken);
         var result = sessions.Select(s =>
         {
             var confirmedCount = s.Bookings.Count(b => !b.IsDeleted && b.Status is BookingStatus.CONFIRMED or BookingStatus.CHECKED_IN);
@@ -48,11 +53,15 @@ public sealed class GetSessionsByClubQueryHandler(
                 waitingCount,
                 myBooking != null,
                 myBooking?.Status,
-                myBooking?.QueueOrder ?? 0,
+                myBooking?.Status == BookingStatus.WAITING && ranks is not null
+                    ? s.Bookings.Where(b => !b.IsDeleted && b.Status == BookingStatus.WAITING)
+                        .OrderBy(b => ranks.GetValueOrDefault(b.UserId, 2)).ThenBy(b => b.QueueEnteredAt).ThenBy(b => b.Id)
+                        .ToList().FindIndex(b => b.Id == myBooking.Id) + 1 : myBooking?.QueueOrder ?? 0,
                 s.Address,
                 s.Lat,
                 s.Lng, s.MinimumPlayers, s.ShortageCheckMinutes,
-                s.ShortageReminderAt, s.ShortageReminderSent, s.NotHeldAt, s.AdvanceEnabled, s.AdvanceAmount, s.PlayersPerTeam
+                s.ShortageReminderAt, s.ShortageReminderSent, s.NotHeldAt, s.AdvanceEnabled, s.AdvanceAmount, s.PlayersPerTeam,
+                s.EarlyBookingEnabled, s.PublicBookingOpenAt, s.CreatedOnUtc, s.InitialEarlyBookingMinutes
             );
         }).ToList();
 

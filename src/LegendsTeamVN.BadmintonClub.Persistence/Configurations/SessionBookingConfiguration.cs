@@ -54,6 +54,8 @@ public class SessionBookingConfiguration : IEntityTypeConfiguration<SessionBooki
             .HasColumnName("booked_at")
             .HasDefaultValueSql("now()");
 
+        builder.Property(b => b.QueueEnteredAt).HasColumnName("queue_entered_at").HasDefaultValueSql("now()");
+
         builder.Property(b => b.CheckinAt)
             .HasColumnName("checkin_at");
 

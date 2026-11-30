@@ -1,6 +1,7 @@
 using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Application.DTOs.Sessions.Responses;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Priority;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
@@ -20,7 +21,9 @@ public sealed class ConfirmBookingCommandHandler(
     INotificationRepository? notificationRepository = null,
     IDeviceRepository? deviceRepository = null,
     INotificationService? notificationService = null,
-    ILogger<ConfirmBookingCommandHandler>? logger = null) : ICommandHandler<ConfirmBookingCommand, SessionBookingResponse>
+    ILogger<ConfirmBookingCommandHandler>? logger = null,
+    IBookingPriorityRepository? priorities = null,
+    IOutboxRepository? outbox = null) : ICommandHandler<ConfirmBookingCommand, SessionBookingResponse>
 {
     public async Task<Result<SessionBookingResponse>> Handle(ConfirmBookingCommand command, CancellationToken cancellationToken)
     {
@@ -42,9 +45,9 @@ public sealed class ConfirmBookingCommandHandler(
             return Result.Failure<SessionBookingResponse>(Error.Forbidden("Booking.Forbidden", "Bạn không có quyền duyệt người chơi vào buổi sinh hoạt này."));
         }
 
-        if (DateTime.UtcNow >= session.EndTime)
+        if (session.Status != SessionStatus.OPEN || DateTime.UtcNow >= session.DeadlineBooking)
         {
-            return Result.Failure<SessionBookingResponse>(Error.Conflict("Session.Ended", "Buổi chơi đã kết thúc, không thể duyệt thêm người chơi."));
+            return Result.Failure<SessionBookingResponse>(Error.Conflict("Session.RegistrationClosed", "Buổi chơi đã khóa hoặc hết hạn đăng ký, không thể duyệt thêm người chơi."));
         }
 
         var booking = session.Bookings.FirstOrDefault(b => b.Id == command.BookingId && !b.IsDeleted);
@@ -62,6 +65,23 @@ public sealed class ConfirmBookingCommandHandler(
         if (confirmedCount >= session.MaxPlayers)
         {
             return Result.Failure<SessionBookingResponse>(Error.Conflict("Session.Full", "Buổi chơi đã đủ số lượng người tham gia chính thức."));
+        }
+
+        List<SessionBooking>? orderedWaiting = null;
+        if (priorities != null)
+        {
+            orderedWaiting = await BookingPriorityService.OrderAsync(session, priorities, DateTime.UtcNow, cancellationToken);
+            var foundEligible = false;
+            foreach (var candidate in orderedWaiting)
+            {
+                if (!await BookingPriorityService.CanPromoteAsync(session, candidate, bookingRepository, cancellationToken, priorities)) continue;
+                foundEligible = true;
+                if (candidate.Id != booking.Id)
+                    return Result.Failure<SessionBookingResponse>(Error.Conflict("Booking.QueueChanged", "Thứ tự hàng chờ đã thay đổi. Vui lòng tải lại danh sách và duyệt người đủ điều kiện đầu tiên."));
+                break;
+            }
+            if (!foundEligible)
+                return Result.Failure<SessionBookingResponse>(Error.Conflict("Booking.NoEligibleWaiter", "Hiện không có người chờ đủ điều kiện nhận suất."));
         }
 
         if (booking.RecruitmentId.HasValue)
@@ -98,7 +118,9 @@ public sealed class ConfirmBookingCommandHandler(
             .Where(b => b.Status == BookingStatus.WAITING && b.Id != booking.Id && b.QueueOrder > oldQueueOrder)
             .ToList();
 
-        foreach (var remaining in remainingWaiting)
+        if (orderedWaiting != null)
+            BookingPriorityService.Reindex(orderedWaiting, bookingRepository);
+        else foreach (var remaining in remainingWaiting)
         {
             remaining.UpdateQueueOrder(Math.Max(1, remaining.QueueOrder - 1));
             bookingRepository.Update(remaining);
@@ -111,7 +133,11 @@ public sealed class ConfirmBookingCommandHandler(
             await sessionRealtimePublisher.BookingUpdatedAsync(command.SessionId, booking.UserId, "CONFIRMED", cancellationToken);
         }
 
-        if (notificationRepository != null && deviceRepository != null && notificationService != null)
+        if (notificationRepository != null && outbox != null)
+        {
+            BookingPromotionNotification.Enqueue(session, booking, notificationRepository, outbox, DateTime.UtcNow);
+        }
+        else if (notificationRepository != null && deviceRepository != null && notificationService != null)
         {
             try
             {

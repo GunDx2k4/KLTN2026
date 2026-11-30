@@ -35,6 +35,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IOutboxRepository, OutboxRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.IBookingPriorityRepository, BookingPriorityRepository>();
+        services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.IPublicBookingOpeningRepository, PublicBookingOpeningRepository>();
         services.AddScoped<IRecruitmentRepository, RecruitmentRepository>();
         services.AddScoped<IScheduleRepository, ScheduleRepository>();
         services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.IGroupAuthorizationService, LegendsTeamVN.BadmintonClub.Persistence.Services.GroupAuthorizationService>();

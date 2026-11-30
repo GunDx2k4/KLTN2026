@@ -11,6 +11,30 @@ namespace LegendsTeamVN.BadmintonClub.UnitTests.Domain.Sessions;
 public sealed class SessionBookingTests
 {
     [Fact]
+    public void RestartBooking_UsesTheNewRegistrationTime()
+    {
+        var booking = new SessionBooking(Guid.NewGuid(), Guid.NewGuid(), status: BookingStatus.WAITING);
+        booking.UpdateStatus(BookingStatus.ABSENT);
+        var newTime = DateTime.UtcNow.AddMinutes(1);
+
+        booking.RestartBooking(newTime);
+
+        booking.BookedAt.Should().Be(newTime);
+        booking.QueueEnteredAt.Should().Be(newTime);
+    }
+
+    [Fact]
+    public void RestartBooking_RejectsActiveBookingsAndNonUtcTimes()
+    {
+        var booking = new SessionBooking(Guid.NewGuid(), Guid.NewGuid());
+        var restartActive = () => booking.RestartBooking(DateTime.UtcNow);
+        restartActive.Should().Throw<InvalidOperationException>();
+        booking.UpdateStatus(BookingStatus.ABSENT);
+        var restartLocal = () => booking.RestartBooking(DateTime.Now);
+        restartLocal.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void SessionBooking_QueueAndCheckIn_ShouldWorkAsExpected()
     {
         var sessionId = Guid.NewGuid();
