@@ -7,6 +7,8 @@ using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using System.Text.Json;
+using LegendsTeamVN.BadmintonClub.Application.Features.Sessions.EarlyBooking;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Sessions.Create;
 
@@ -17,7 +19,8 @@ public sealed class CreateSessionCommandHandler(
     INotificationRepository? notificationRepository = null,
     IDeviceRepository? deviceRepository = null,
     INotificationService? notificationService = null,
-    ILogger<CreateSessionCommandHandler>? logger = null, AdvancePaymentConfiguration? advances = null) : ICommandHandler<CreateSessionCommand, Guid>
+    ILogger<CreateSessionCommandHandler>? logger = null, AdvancePaymentConfiguration? advances = null,
+    IBookingPriorityRepository? priorities = null, TimeProvider? clock = null, IOutboxRepository? outbox = null) : ICommandHandler<CreateSessionCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(CreateSessionCommand request, CancellationToken cancellationToken)
     {
@@ -51,6 +54,11 @@ public sealed class CreateSessionCommandHandler(
             playersPerTeam: req.PlayersPerTeam
         );
 
+        if (req.EarlyBookingEnabled)
+        {
+            var early = session.ConfigureEarlyBooking(true, req.EarlyBookingMinutes, (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime, deadline.UtcDateTime, true);
+            if (early.IsFailure) return Result.Failure<Guid>(early.Error);
+        }
         var configured = session.ConfigureShortage(req.MinimumPlayers, req.ShortageCheckMinutes, maxPlayers, false);
         if (configured.IsFailure) return Result.Failure<Guid>(configured.Error);
         session.ScheduleShortageCheck();
@@ -65,8 +73,16 @@ public sealed class CreateSessionCommandHandler(
         if (clubMemberRepository != null && notificationRepository != null && deviceRepository != null && notificationService != null)
         {
             var activeMembers = await clubMemberRepository
-                .FindAll(m => m.GroupId == request.ClubId && m.Status == ClubMemberStatus.ACTIVE)
+                .FindAll(m => m.GroupId == request.ClubId && m.Status == ClubMemberStatus.ACTIVE && !m.IsDeleted)
                 .ToListAsync(cancellationToken);
+
+            if (req.EarlyBookingEnabled)
+            {
+                if (priorities is null) throw new InvalidOperationException("Thiếu dịch vụ kiểm tra hội viên ưu tiên.");
+                var ranks = await priorities.GetRanksAsync(request.ClubId, activeMembers.Select(m => m.UserId).ToArray(),
+                    (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime, cancellationToken);
+                activeMembers = activeMembers.Where(m => ranks.GetValueOrDefault(m.UserId, 2) == 0).ToList();
+            }
 
             if (activeMembers.Count > 0)
             {
@@ -86,9 +102,17 @@ public sealed class CreateSessionCommandHandler(
                         referenceId: session.Id
                     );
                     notificationRepository.Add(notification);
+                    if (req.EarlyBookingEnabled)
+                    {
+                        if (outbox is null) throw new InvalidOperationException("Thiếu hàng đợi thông báo.");
+                        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+                        var payload = JsonSerializer.Serialize(new PublicBookingPush(session.Id, session.GroupId,
+                            session.EarlyBookingVersion, notifTitle, notifContent, true));
+                        outbox.Add(new OutboxMessage(PublicBookingPush.Kind, member.UserId, payload, now));
+                    }
                 }
 
-                try
+                if (!req.EarlyBookingEnabled) try
                 {
                     var userIds = activeMembers.Select(m => m.UserId).Distinct().ToList();
                     var tokens = await deviceRepository.GetActiveTokensByUserIdsAsync(userIds, cancellationToken);

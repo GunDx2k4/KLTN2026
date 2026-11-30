@@ -9,6 +9,7 @@ using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Priority;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Vote;
 
@@ -22,7 +23,8 @@ public sealed class VoteBookingCommandHandler(
     INotificationRepository? notificationRepository = null,
     IDeviceRepository? deviceRepository = null,
     INotificationService? notificationService = null,
-    ILogger<VoteBookingCommandHandler>? logger = null) : ICommandHandler<VoteBookingCommand, SessionBookingResponse>
+    ILogger<VoteBookingCommandHandler>? logger = null,
+    IBookingPriorityRepository? priorities = null) : ICommandHandler<VoteBookingCommand, SessionBookingResponse>
 {
     public async Task<Result<SessionBookingResponse>> Handle(VoteBookingCommand request, CancellationToken cancellationToken)
     {
@@ -49,6 +51,14 @@ public sealed class VoteBookingCommandHandler(
             return Result.Failure<SessionBookingResponse>(Error.Validation("Session.DeadlinePassed", "Đã quá hạn chốt đăng ký giữ chỗ cho buổi chơi này."));
         }
 
+        if (session.IsEarlyBooking(DateTime.UtcNow))
+        {
+            if (priorities is null) throw new InvalidOperationException("Thiếu dịch vụ kiểm tra hội viên ưu tiên.");
+            var ranks = await priorities.GetRanksAsync(session.GroupId, [userId.Value], DateTime.UtcNow, cancellationToken);
+            if (ranks.GetValueOrDefault(userId.Value, 2) != 0)
+                return Result.Failure<SessionBookingResponse>(Error.Conflict("Booking.EarlyMembersOnly", "Buổi đang ưu tiên hội viên tháng. Vui lòng đăng ký khi mở chung."));
+        }
+
         var user = await userRepository.FindByIdAsync(userId.Value, cancellationToken);
         if (user is null)
         {
@@ -72,6 +82,8 @@ public sealed class VoteBookingCommandHandler(
         {
             return Result.Failure<SessionBookingResponse>(Error.Conflict("Booking.TimeOverlap", "Bạn đã có lịch tham gia buổi chơi khác trong cùng khung giờ này."));
         }
+
+        existingBooking?.RestartBooking(DateTime.UtcNow);
 
         var isClubMember = clubMemberRepository is null || await clubMemberRepository
             .FindAll(m => m.GroupId == session.GroupId && m.UserId == userId.Value && m.Status == ClubMemberStatus.ACTIVE && !m.IsDeleted)
@@ -138,6 +150,8 @@ public sealed class VoteBookingCommandHandler(
             }
         }
 
+        if (priorities != null)
+            BookingPriorityService.Reindex(await BookingPriorityService.OrderAsync(session, priorities, DateTime.UtcNow, cancellationToken), bookingRepository);
         RecruitmentRules.Synchronize(session, DateTime.UtcNow);
 
         if (sessionRealtimePublisher != null)

@@ -8,6 +8,7 @@ using LegendsTeamVN.Core.Identity.Abstractions;
 using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Priority;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Recruitments.Join;
 
@@ -22,7 +23,8 @@ public sealed class JoinRecruitmentCommandHandler(
     INotificationRepository? notificationRepository = null,
     IDeviceRepository? deviceRepository = null,
     INotificationService? notificationService = null,
-    ILogger<JoinRecruitmentCommandHandler>? logger = null) : ICommandHandler<JoinRecruitmentCommand, SessionBookingResponse>
+    ILogger<JoinRecruitmentCommandHandler>? logger = null,
+    IBookingPriorityRepository? priorities = null) : ICommandHandler<JoinRecruitmentCommand, SessionBookingResponse>
 {
     public async Task<Result<SessionBookingResponse>> Handle(JoinRecruitmentCommand request, CancellationToken cancellationToken)
     {
@@ -50,14 +52,24 @@ public sealed class JoinRecruitmentCommandHandler(
         if (DateTime.UtcNow >= session.EndTime)
             return Result.Failure<SessionBookingResponse>(Error.Conflict("Session.Ended", "Buổi chơi đã hết giờ, không thể nhận thêm suất giao lưu."));
 
-        if (recruitment.Status != RecruitmentStatus.ACTIVE)
+        if (recruitment.Status is not (RecruitmentStatus.ACTIVE or RecruitmentStatus.FILLED))
         {
-            return Result.Failure<SessionBookingResponse>(Error.Validation("Recruitment.NotActive", "Bài đăng tìm khách giao lưu này đã kết thúc hoặc đã đủ người."));
+            return Result.Failure<SessionBookingResponse>(Error.Validation("Recruitment.NotActive", "Bài đăng tìm khách giao lưu này đã kết thúc."));
         }
 
         if (session.Status != SessionStatus.OPEN)
         {
             return Result.Failure<SessionBookingResponse>(Error.Validation("Session.NotOpen", "Buổi chơi này không còn mở đăng ký."));
+        }
+
+        if (DateTime.UtcNow >= session.DeadlineBooking)
+            return Result.Failure<SessionBookingResponse>(Error.Conflict("Session.DeadlinePassed", "Đã hết hạn đăng ký giữ chỗ."));
+        if (session.IsEarlyBooking(DateTime.UtcNow))
+        {
+            if (priorities is null) throw new InvalidOperationException("Thiếu dịch vụ kiểm tra hội viên ưu tiên.");
+            var ranks = await priorities.GetRanksAsync(session.GroupId, [userId.Value], DateTime.UtcNow, cancellationToken);
+            if (ranks.GetValueOrDefault(userId.Value, 2) != 0)
+                return Result.Failure<SessionBookingResponse>(Error.Conflict("Booking.EarlyMembersOnly", "Buổi đang ưu tiên hội viên tháng. Vui lòng đăng ký khi mở chung."));
         }
 
         var user = await userRepository.FindByIdAsync(userId.Value, cancellationToken);
@@ -84,23 +96,6 @@ public sealed class JoinRecruitmentCommandHandler(
             return Result.Failure<SessionBookingResponse>(Error.Conflict("Booking.TimeOverlap", "Bạn đã có lịch tham gia buổi chơi khác trong cùng khung giờ này."));
         }
 
-        if (session.Bookings.Any(b => !b.IsDeleted && b.RecruitmentId == null && b.Status == BookingStatus.WAITING))
-        {
-            return Result.Failure<SessionBookingResponse>(Error.Conflict("Session.WaitlistPending", "Còn thành viên đang chờ duyệt suất trong CLB."));
-        }
-
-        var confirmedGuests = session.Bookings.Count(b => !b.IsDeleted && b.RecruitmentId == recruitment.Id && b.OccupiesSlot());
-        if (confirmedGuests >= recruitment.SlotsNeeded)
-        {
-            return Result.Failure<SessionBookingResponse>(Error.Conflict("Recruitment.Full", "Rất tiếc, các suất giao lưu đã được nhận đủ."));
-        }
-
-        var sessionOccupied = session.Bookings.Count(b => !b.IsDeleted && b.OccupiesSlot());
-        if (sessionOccupied >= session.MaxPlayers)
-        {
-            return Result.Failure<SessionBookingResponse>(Error.Conflict("Session.Full", "Buổi chơi đã đủ sức chứa."));
-        }
-
         var maxQueueOrder = session.Bookings
             .Where(b => !b.IsDeleted && b.Status == BookingStatus.WAITING)
             .Select(b => (int?)b.QueueOrder)
@@ -110,6 +105,7 @@ public sealed class JoinRecruitmentCommandHandler(
         SessionBooking booking;
         if (existingBooking != null)
         {
+            existingBooking.RestartBooking(DateTime.UtcNow);
             existingBooking.UpdateStatus(BookingStatus.WAITING);
             existingBooking.UpdateQueueOrder(queueOrder);
             existingBooking.AssignRecruitment(recruitment.Id);
@@ -129,6 +125,8 @@ public sealed class JoinRecruitmentCommandHandler(
             bookingRepository.Add(booking);
         }
 
+        if (priorities != null)
+            BookingPriorityService.Reindex(await BookingPriorityService.OrderAsync(session, priorities, DateTime.UtcNow, cancellationToken), bookingRepository);
         RecruitmentRules.Synchronize(session, DateTime.UtcNow);
 
         if (sessionRealtimePublisher != null)

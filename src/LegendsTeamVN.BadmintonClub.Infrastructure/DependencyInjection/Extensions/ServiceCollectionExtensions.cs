@@ -55,6 +55,9 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<SettlementNotificationWorker>();
         services.AddHostedService<SessionShortageWorker>();
         services.AddHostedService<SessionShortageNotificationWorker>();
+        services.AddHostedService<BookingPromotionNotificationWorker>();
+        services.AddHostedService<PublicBookingOpeningWorker>();
+        services.AddHostedService<PublicBookingNotificationWorker>();
         services.AddHostedService<AdvanceNotificationWorker>();
         // Session operations authentication, realtime and outbox worker.
         services.AddSessionOperationsAuthentication(configuration);

@@ -4,10 +4,14 @@ using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Utilities.Results;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Priority;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Sessions.Update;
 
-public sealed class UpdateSessionCommandHandler(ISessionRepository sessionRepository, TimeProvider? clock = null, AdvancePaymentConfiguration? advances = null) : ICommandHandler<UpdateSessionCommand>
+public sealed class UpdateSessionCommandHandler(ISessionRepository sessionRepository, TimeProvider? clock = null, AdvancePaymentConfiguration? advances = null,
+    IBookingPriorityRepository? priorities = null, IBookingRepository? bookings = null,
+    INotificationRepository? notifications = null, IOutboxRepository? outbox = null) : ICommandHandler<UpdateSessionCommand>
 {
     public async Task<Result> Handle(UpdateSessionCommand request, CancellationToken cancellationToken)
     {
@@ -33,6 +37,13 @@ public sealed class UpdateSessionCommandHandler(ISessionRepository sessionReposi
             return Result.Failure(Error.Conflict("Session.Closed", "Buổi đã chốt chi phí hoặc kết thúc, không thể sửa thông số vận hành."));
         if (req.MaxPlayers < session.Bookings.Count(b => !b.IsDeleted && b.Status is BookingStatus.CONFIRMED or BookingStatus.CHECKED_IN))
             return Result.Failure(Error.Conflict("Session.CapacityTooSmall", "Sức chứa không được thấp hơn số người đã giữ chỗ chính thức hoặc có mặt."));
+        if (req.EarlyBookingEnabled.HasValue)
+        {
+            var early = session.ConfigureEarlyBooking(req.EarlyBookingEnabled.Value, req.EarlyBookingMinutes, now.UtcDateTime, req.DeadlineBooking.UtcDateTime, false);
+            if (early.IsFailure) return early;
+        }
+        else if (session.IsEarlyBooking(now.UtcDateTime) && session.PublicBookingOpenAt >= req.DeadlineBooking.UtcDateTime)
+            return Result.Failure(Error.Validation("Session.EarlyBookingDeadline", "Giờ mở đăng ký chung phải trước hạn đăng ký."));
         var configured = session.ConfigureShortage(req.MinimumPlayers, req.ShortageCheckMinutes, req.MaxPlayers,
             session.StartTime != req.StartTime.UtcDateTime);
         if (configured.IsFailure) return configured;
@@ -42,6 +53,7 @@ public sealed class UpdateSessionCommandHandler(ISessionRepository sessionReposi
             var advanceSetting = await advances.ConfigureAsync(session, enabled, req.AdvanceAmount, cancellationToken);
             if (advanceSetting.IsFailure) return advanceSetting;
         }
+        var oldCapacity = session.MaxPlayers;
         session.UpdateSession(
             title: req.Title,
             startTime: req.StartTime.UtcDateTime,
@@ -52,6 +64,20 @@ public sealed class UpdateSessionCommandHandler(ISessionRepository sessionReposi
             deadlineBooking: req.DeadlineBooking.UtcDateTime
         );
 
+        if (req.MaxPlayers > oldCapacity && priorities != null && bookings != null && session.Status == SessionStatus.OPEN && now.UtcDateTime < session.DeadlineBooking)
+        {
+            var waiting = await BookingPriorityService.OrderAsync(session, priorities, now.UtcDateTime, cancellationToken);
+            foreach (var candidate in waiting)
+            {
+                if (session.Bookings.Count(b => b.OccupiesSlot()) >= session.MaxPlayers) break;
+                if (!await BookingPriorityService.CanPromoteAsync(session, candidate, bookings, cancellationToken, priorities)) continue;
+                candidate.UpdateStatus(BookingStatus.CONFIRMED);
+                candidate.UpdateQueueOrder(0);
+                bookings.Update(candidate);
+                BookingPromotionNotification.Enqueue(session, candidate, notifications, outbox, now.UtcDateTime);
+            }
+            BookingPriorityService.Reindex(waiting, bookings);
+        }
         session.ScheduleShortageCheck();
         RecruitmentRules.Synchronize(session, DateTime.UtcNow);
 

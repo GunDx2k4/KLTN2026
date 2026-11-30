@@ -17,5 +17,7 @@ public sealed record CreateSessionRequest(
     int? ShortageCheckMinutes = null,
     bool? AdvanceEnabled = null,
     decimal? AdvanceAmount = null,
-    int PlayersPerTeam = 2
+    int PlayersPerTeam = 2,
+    bool EarlyBookingEnabled = false,
+    int? EarlyBookingMinutes = null
 );

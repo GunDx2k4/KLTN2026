@@ -230,6 +230,18 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
                     b.Property<DateTimeOffset?>("DeletedOnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("EarlyBookingEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("early_booking_enabled");
+
+                    b.Property<int>("EarlyBookingVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("early_booking_version");
+
                     b.Property<DateTime>("EndTime")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("end_time");
@@ -248,6 +260,10 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
                     b.Property<Guid>("GroupId")
                         .HasColumnType("uuid")
                         .HasColumnName("id_group");
+
+                    b.Property<int?>("InitialEarlyBookingMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("initial_early_booking_minutes");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -303,6 +319,14 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("policy_delta");
+
+                    b.Property<DateTime?>("PublicBookingNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("public_booking_notified_at");
+
+                    b.Property<DateTime?>("PublicBookingOpenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("public_booking_open_at");
 
                     b.Property<DateTime?>("PublishedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2266,6 +2290,12 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
 
                     b.Property<DateTimeOffset?>("ModifiedOnUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("QueueEnteredAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("queue_entered_at")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<int>("QueueOrder")
                         .ValueGeneratedOnAdd()

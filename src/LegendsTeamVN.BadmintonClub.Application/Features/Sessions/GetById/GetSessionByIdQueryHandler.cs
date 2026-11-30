@@ -6,12 +6,16 @@ using LegendsTeamVN.Core.Identity.Abstractions;
 using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Priority;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Sessions.GetById;
 
 public sealed class GetSessionByIdQueryHandler(
     ISessionRepository sessionRepository,
-    ICurrentUserService currentUserService) : IQueryHandler<GetSessionByIdQuery, SessionDetailResponse>
+    ICurrentUserService currentUserService,
+    IBookingPriorityRepository? priorities = null,
+    IBookingRepository? bookingRepository = null) : IQueryHandler<GetSessionByIdQuery, SessionDetailResponse>
 {
     public async Task<Result<SessionDetailResponse>> Handle(GetSessionByIdQuery request, CancellationToken cancellationToken)
     {
@@ -52,10 +56,24 @@ public sealed class GetSessionByIdQueryHandler(
             ))
             .ToList();
 
-        var waitingBookings = session.Bookings
-            .Where(b => !b.IsDeleted && b.Status == BookingStatus.WAITING)
-            .OrderBy(b => b.QueueOrder)
-            .Select(b => new SessionBookingResponse(
+        var orderedWaiting = priorities is null
+            ? session.Bookings.Where(b => !b.IsDeleted && b.Status == BookingStatus.WAITING).OrderBy(b => b.QueueOrder).ToList()
+            : await BookingPriorityService.OrderAsync(session, priorities, DateTime.UtcNow, cancellationToken);
+        var reasons = new Dictionary<Guid, string?>();
+        Guid? nextEligible = null;
+        var canApprove = session.Status == SessionStatus.OPEN && DateTime.UtcNow < session.DeadlineBooking &&
+            session.Bookings.Count(b => b.OccupiesSlot()) < session.MaxPlayers;
+        if (priorities is not null && bookingRepository is not null)
+        {
+            foreach (var candidate in orderedWaiting)
+            {
+                var reason = await BookingPriorityService.GetIneligibilityAsync(session, candidate, bookingRepository, cancellationToken, priorities);
+                reasons[candidate.Id] = reason;
+                if (canApprove && reason is null && nextEligible is null) nextEligible = candidate.Id;
+            }
+        }
+        var waitingBookings = orderedWaiting
+            .Select((b, index) => new SessionBookingResponse(
                 b.Id,
                 b.SessionId,
                 b.UserId,
@@ -64,11 +82,13 @@ public sealed class GetSessionByIdQueryHandler(
                 b.User?.PhoneNumber,
                 b.User?.SkillLevel.ToString() ?? "NB",
                 b.Status,
-                b.QueueOrder,
+                priorities is null ? b.QueueOrder : index + 1,
                 b.BookedAt,
                 b.CheckinAt,
                 b.RecruitmentId,
-                b.User != null ? b.User.Gender : (short)1
+                b.User != null ? b.User.Gender : (short)1,
+                reasons.ContainsKey(b.Id) ? nextEligible == b.Id : null,
+                reasons.GetValueOrDefault(b.Id)
             ))
             .ToList();
 
@@ -122,11 +142,13 @@ public sealed class GetSessionByIdQueryHandler(
             waitingBookings.Count,
             myBooking != null,
             myBooking?.Status,
-            myBooking?.QueueOrder ?? 0,
+            myBooking?.Status == BookingStatus.WAITING && priorities is not null
+                ? orderedWaiting.FindIndex(b => b.Id == myBooking.Id) + 1 : myBooking?.QueueOrder ?? 0,
             session.Address,
             session.Lat,
             session.Lng, session.MinimumPlayers, session.ShortageCheckMinutes,
-            session.ShortageReminderAt, session.ShortageReminderSent, session.NotHeldAt, session.AdvanceEnabled, session.AdvanceAmount, session.PlayersPerTeam
+            session.ShortageReminderAt, session.ShortageReminderSent, session.NotHeldAt, session.AdvanceEnabled, session.AdvanceAmount, session.PlayersPerTeam,
+            session.EarlyBookingEnabled, session.PublicBookingOpenAt
         );
 
         return Result.Success(new SessionDetailResponse(sessionDto, confirmedBookings, waitingBookings, activeRecruitment));

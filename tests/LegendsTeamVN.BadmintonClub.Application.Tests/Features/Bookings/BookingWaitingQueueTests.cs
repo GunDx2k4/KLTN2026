@@ -26,7 +26,8 @@ public class BookingWaitingQueueTests
             sessionRepo,
             bookingRepo,
             userRepo,
-            currentUserService);
+            currentUserService,
+            priorities: new BookingPriorityRepository(dbContext));
 
         var user15Id = Guid.NewGuid();
         currentUserService.UserId.Returns(user15Id);

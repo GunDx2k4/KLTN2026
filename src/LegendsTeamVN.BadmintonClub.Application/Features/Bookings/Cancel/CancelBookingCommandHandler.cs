@@ -6,6 +6,7 @@ using LegendsTeamVN.Core.Identity.Abstractions;
 using LegendsTeamVN.Core.Utilities.Results;
 using Microsoft.EntityFrameworkCore;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Priority;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Cancel;
 
@@ -14,7 +15,9 @@ public sealed class CancelBookingCommandHandler(
     IBookingRepository bookingRepository,
     ICurrentUserService currentUserService,
     TimeProvider clock,
-    ISessionRealtimePublisher? sessionRealtimePublisher = null) : ICommandHandler<CancelBookingCommand>
+    ISessionRealtimePublisher? sessionRealtimePublisher = null,
+    IBookingPriorityRepository? priorities = null,
+    INotificationRepository? notifications = null, IOutboxRepository? outbox = null) : ICommandHandler<CancelBookingCommand>
 {
     public async Task<Result> Handle(CancelBookingCommand request, CancellationToken cancellationToken)
     {
@@ -42,7 +45,7 @@ public sealed class CancelBookingCommandHandler(
             return Result.Failure(Error.Conflict("Session.DeadlinePassed", "Đã hết hạn thay đổi đăng ký. Hãy liên hệ Host hoặc Thủ quỹ."));
         }
 
-        var myBooking = session.Bookings.FirstOrDefault(b => b.UserId == userId.Value && b.Status != BookingStatus.ABSENT);
+        var myBooking = session.Bookings.FirstOrDefault(b => !b.IsDeleted && b.UserId == userId.Value && b.Status != BookingStatus.ABSENT);
         if (myBooking is null)
         {
             return Result.Failure(Error.NotFound("Booking.NotFound", "Bạn không có bản ghi đăng ký giữ chỗ cho buổi chơi này."));
@@ -60,7 +63,24 @@ public sealed class CancelBookingCommandHandler(
         bookingRepository.Update(myBooking);
 
         // FR10: Tự động đôn hàng đợi khi có người báo vắng
-        if (wasConfirmed)
+        if (priorities != null)
+        {
+            var waiting = await BookingPriorityService.OrderAsync(session, priorities, now, cancellationToken);
+            if (wasConfirmed && session.Bookings.Count(b => b.OccupiesSlot()) < session.MaxPlayers)
+            {
+                foreach (var candidate in waiting)
+                {
+                    if (!await BookingPriorityService.CanPromoteAsync(session, candidate, bookingRepository, cancellationToken, priorities)) continue;
+                    candidate.UpdateStatus(BookingStatus.CONFIRMED);
+                    candidate.UpdateQueueOrder(0);
+                    bookingRepository.Update(candidate);
+                    BookingPromotionNotification.Enqueue(session, candidate, notifications, outbox, now);
+                    break;
+                }
+            }
+            BookingPriorityService.Reindex(waiting, bookingRepository);
+        }
+        else if (wasConfirmed)
         {
             var nextInQueue = session.Bookings
                 .Where(b => b.Status == BookingStatus.WAITING && b.Id != myBooking.Id)

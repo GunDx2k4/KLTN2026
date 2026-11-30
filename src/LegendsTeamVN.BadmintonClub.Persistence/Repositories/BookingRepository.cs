@@ -16,6 +16,11 @@ public class BookingRepository(BadmintonDbContext dbContext)
         Guid? excludeSessionId = null,
         CancellationToken cancellationToken = default)
     {
+        if (DbContext.Database.IsNpgsql() && DbContext.Database.CurrentTransaction is not null)
+        {
+            var key = $"booking-user:{userId:N}";
+            await DbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        }
         var startUtc = startTime.Kind == DateTimeKind.Utc ? startTime : DateTime.SpecifyKind(startTime, DateTimeKind.Utc);
         var endUtc = endTime.Kind == DateTimeKind.Utc ? endTime : DateTime.SpecifyKind(endTime, DateTimeKind.Utc);
 
