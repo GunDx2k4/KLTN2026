@@ -175,6 +175,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         int maxPlayers,
         DateTime deadlineBooking)
     {
+        if (Status is SessionStatus.COMPLETED or SessionStatus.NOT_HELD)
+            throw new InvalidOperationException("Buổi chơi đã kết thúc, không thể chỉnh sửa.");
         if ((RotationStartedAt.HasValue || PublishedPreviewId.HasValue) && (StartTime != startTime || EndTime != endTime ||
             CourtCount != courtCount || MaxPlayers != maxPlayers || DeadlineBooking != deadlineBooking))
             throw new InvalidOperationException("Session operational parameters are frozen after rotation starts.");
@@ -189,8 +191,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public void UpdateExpenses(int shuttlecockUsed, decimal courtRentalCost, decimal extraExpense)
     {
-        if (PublishedPreviewId.HasValue || Fees.Count > 0)
-            throw new InvalidOperationException("Không thể thay đổi chi phí đã phát hành khoản thu.");
+        if (Status is SessionStatus.COMPLETED or SessionStatus.NOT_HELD || PublishedPreviewId.HasValue || Fees.Count > 0)
+            throw new InvalidOperationException("Không thể thay đổi chi phí buổi chơi đã kết thúc hoặc đã phát hành khoản thu.");
         if (shuttlecockUsed < 0 || !SettlementAllocationEngine.IsValidAmount(courtRentalCost) || !SettlementAllocationEngine.IsValidAmount(extraExpense))
             throw new ArgumentOutOfRangeException(nameof(shuttlecockUsed), "Chi phí không hợp lệ.");
         ShuttlecockUsed = shuttlecockUsed;
@@ -766,8 +768,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public Result PrepareRotationDeletion(DateTime now, string? deletedBy = null)
     {
-        if (Status == SessionStatus.NOT_HELD)
-            return Result.Failure(Error.Conflict("Session.Closed", "Buổi không diễn ra đã được lưu trong lịch sử."));
+        if (Status is SessionStatus.COMPLETED or SessionStatus.NOT_HELD)
+            return Result.Failure(Error.Conflict("Session.Closed", "Buổi chơi đã kết thúc hoặc không diễn ra, không thể hủy."));
         if (Matches.Any(m => !m.IsDeleted && m.Status == MatchStatus.PLAYING))
             return Result.Failure(Error.Conflict("Session.ActiveMatches", "Hãy kết thúc các trận trước khi xóa buổi."));
         foreach (var match in Matches.Where(m => !m.IsDeleted && m.Status == MatchStatus.WAITING)) match.SkipMatch(now);
