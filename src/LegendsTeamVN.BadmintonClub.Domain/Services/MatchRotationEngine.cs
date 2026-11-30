@@ -62,11 +62,16 @@ public static class MatchRotationEngine
         return (totalA, totalB, Math.Abs(totalA - totalB));
     }
 
-    // The first two players form TEAM_A, the final two TEAM_B. Inputs are already priority ordered.
+    // The first half forms TEAM_A, the second half forms TEAM_B. Inputs are already priority ordered.
     public static IReadOnlyList<SessionBooking> Balance(IReadOnlyList<SessionBooking> selected)
     {
         if (selected.Count == 2) return selected;
-        if (selected.Count != 4) throw new ArgumentException("Exactly four players are required.", nameof(selected));
+        if (selected.Count == 3)
+        {
+            // Player with highest SkillLevel stands alone (Team A), other two in Team B
+            return selected.OrderByDescending(b => (int)(b.User?.SkillLevel ?? SkillLevel.NB)).ToList();
+        }
+        if (selected.Count != 4) throw new ArgumentException("Exactly two, three, or four players are required.", nameof(selected));
         var p = selected.OrderBy(b => b.UserId).ToArray();
         SkillLevel Score(int i) => p[i].User?.SkillLevel ?? SkillLevel.NB;
         var pairings = new[] { new[] { 0, 1, 2, 3 }, new[] { 0, 2, 1, 3 }, new[] { 0, 3, 1, 2 } };

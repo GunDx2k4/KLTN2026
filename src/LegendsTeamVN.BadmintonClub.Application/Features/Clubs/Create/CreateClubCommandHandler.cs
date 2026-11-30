@@ -46,7 +46,7 @@ public sealed class CreateClubCommandHandler(
             }
 
             var nowUtc = (clock ?? TimeProvider.System).GetUtcNow();
-            var occurrences = RecurringScheduleEngine.CalculateOccurrences(club.Schedules, nowUtc, daysAhead: 14);
+            var occurrences = RecurringScheduleEngine.CalculateOccurrences(club.Schedules, nowUtc, daysAhead: 60);
             foreach (var (schedule, startUtc, endUtc) in occurrences)
             {
                 club.CreateRecurringSession(schedule, startUtc, endUtc);

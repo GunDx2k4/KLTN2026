@@ -35,8 +35,14 @@ public sealed class UpdateClubSchedulesCommandHandler(
         var existingSchedules = await scheduleRepository.FindAll(s => s.GroupId == command.ClubId).ToListAsync(cancellationToken);
         scheduleRepository.RemoveMultiple(existingSchedules);
 
+        // Deduplicate schedules by DayOfWeek to ensure only 1 active schedule per weekday
+        var distinctItems = command.Request.Schedules
+            .GroupBy(s => s.DayOfWeek)
+            .Select(g => g.First())
+            .ToList();
+
         var newSchedules = new List<GroupSchedule>();
-        foreach (var item in command.Request.Schedules)
+        foreach (var item in distinctItems)
         {
             if (TimeOnly.TryParse(item.StartTime, CultureInfo.InvariantCulture, out var startTime) &&
                 TimeOnly.TryParse(item.EndTime, CultureInfo.InvariantCulture, out var endTime))
@@ -54,33 +60,69 @@ public sealed class UpdateClubSchedulesCommandHandler(
             }
         }
 
-        // Tự động sinh lịch tập cho 14 ngày tới dựa trên khung giờ cố định
+        // Tự động sinh lịch tập cho 60 ngày tới dựa trên khung giờ cố định
         var nowUtc = clock.GetUtcNow();
-        var maxHorizonUtc = nowUtc.AddDays(14).UtcDateTime;
-        var existingStartTimes = await sessionRepository.FindAll(s => s.GroupId == command.ClubId && !s.IsDeleted && s.StartTime >= nowUtc.UtcDateTime && s.StartTime <= maxHorizonUtc)
-            .Select(s => s.StartTime)
-            .ToListAsync(cancellationToken);
+        var maxHorizonUtc = nowUtc.AddDays(60).UtcDateTime;
 
-        var occurrences = RecurringScheduleEngine.CalculateOccurrences(newSchedules, nowUtc, daysAhead: 14);
+        var futureOpenSessions = await sessionRepository.FindAll(
+            s => s.GroupId == command.ClubId && !s.IsDeleted && s.StartTime >= nowUtc.UtcDateTime && s.StartTime <= maxHorizonUtc && s.Status == SessionStatus.OPEN,
+            s => s.Bookings
+        ).AsTracking().ToListAsync(cancellationToken);
 
+        var occurrences = RecurringScheduleEngine.CalculateOccurrences(newSchedules, nowUtc, daysAhead: 60);
+        var validOccurrenceStartTimes = occurrences.Select(o => o.StartUtc).ToList();
+        var newActiveDaysOfWeek = newSchedules.Select(s => s.DayOfWeek).ToHashSet();
+
+        // Dọn dẹp các buổi chơi định kỳ tự động cũ không còn nằm trong lịch mới hoặc bị trùng lặp
+        var sessionsToRemove = new List<BadmintonSession>();
+        var seenStartTimes = new List<DateTime>();
+
+        foreach (var session in futureOpenSessions)
+        {
+            var hasActiveBookings = session.Bookings.Any(b => !b.IsDeleted && b.Status is BookingStatus.CONFIRMED or BookingStatus.WAITING or BookingStatus.CHECKED_IN);
+            if (!hasActiveBookings && session.Title.StartsWith("Buổi sinh hoạt"))
+            {
+                var sessionVn = new DateTimeOffset(session.StartTime, TimeSpan.Zero).ToOffset(RecurringScheduleEngine.VietnamTimeOffset);
+                var sessionDow = (int)sessionVn.DayOfWeek;
+
+                var isStillInSchedule = newActiveDaysOfWeek.Contains(sessionDow);
+                var matchesOccurrence = validOccurrenceStartTimes.Any(t => Math.Abs((t - session.StartTime).TotalMinutes) < 30);
+                var isDuplicate = seenStartTimes.Any(t => Math.Abs((t - session.StartTime).TotalMinutes) < 30);
+
+                if (!isStillInSchedule || !matchesOccurrence || isDuplicate)
+                {
+                    sessionsToRemove.Add(session);
+                    continue;
+                }
+            }
+
+            seenStartTimes.Add(session.StartTime);
+        }
+
+        if (sessionsToRemove.Count > 0)
+        {
+            sessionRepository.RemoveMultiple(sessionsToRemove);
+            foreach (var s in sessionsToRemove)
+            {
+                futureOpenSessions.Remove(s);
+            }
+        }
+
+        // Tạo các buổi chơi mới cho các occurrence chưa có buổi chơi
+        var remainingStartTimes = futureOpenSessions.Select(s => s.StartTime).ToList();
         foreach (var (schedule, startUtc, endUtc) in occurrences)
         {
-            // Tránh tạo trùng lặp nếu đã có buổi chơi cùng mốc thời gian bắt đầu (dung sai 30 phút)
-            if (!existingStartTimes.Any(t => Math.Abs((t - startUtc).TotalMinutes) < 30))
+            if (!remainingStartTimes.Any(t => Math.Abs((t - startUtc).TotalMinutes) < 30))
             {
                 var session = club.CreateRecurringSession(schedule, startUtc, endUtc);
                 sessionRepository.Add(session);
-                existingStartTimes.Add(startUtc);
+                remainingStartTimes.Add(startUtc);
             }
         }
 
         // Đồng bộ cập nhật số sân và tiền thuê cho các buổi chơi sắp tới chưa chốt
         if (command.Request.CourtCount.HasValue || command.Request.CourtRentalCost.HasValue)
         {
-            var futureOpenSessions = await sessionRepository.FindAll(
-                s => s.GroupId == command.ClubId && !s.IsDeleted && s.StartTime >= nowUtc.UtcDateTime && s.Status == SessionStatus.OPEN
-            ).ToListAsync(cancellationToken);
-
             foreach (var s in futureOpenSessions)
             {
                 s.UpdateCourtInfo(
