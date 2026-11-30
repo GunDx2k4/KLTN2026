@@ -169,6 +169,10 @@ public class CreateSessionExecutionTests
         var memberUser2 = Guid.NewGuid();
         var roleId = Guid.NewGuid();
 
+        dbContext.AppUsers.AddRange(
+            new AppUser(memberUser1, "Member 1", isActive: true),
+            new AppUser(memberUser2, "Member 2", isActive: true));
+
         var member1 = new GroupMember(club.Id, memberUser1, roleId, status: ClubMemberStatus.ACTIVE);
         var member2 = new GroupMember(club.Id, memberUser2, roleId, status: ClubMemberStatus.ACTIVE);
         dbContext.GroupMembers.AddRange(member1, member2);
