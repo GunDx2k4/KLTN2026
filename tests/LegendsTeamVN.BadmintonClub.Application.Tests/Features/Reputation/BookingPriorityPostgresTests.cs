@@ -19,6 +19,43 @@ namespace LegendsTeamVN.BadmintonClub.Application.Tests.Features.Reputation;
 
 public sealed class BookingPriorityPostgresTests
 {
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [ReputationIntegrationFact]
+    public async Task ShorteningElapsedEarlyPeriodOpensImmediatelyOnPostgres()
+    {
+        await using var fixture = await ReputationTestDatabase.Create();
+        var created = DateTime.UtcNow;
+        var club = new ClubGroup(groupName: "Early edit");
+        var session = new BadmintonSession(club.Id, "Early", created.AddHours(4), created.AddHours(6), "Court",
+            courtCount: 1, deadlineBooking: created.AddHours(3));
+        Assert.True(session.ConfigureEarlyBooking(true, 120, created, created.AddHours(3), true).IsSuccess);
+        await using (var seed = fixture.Open())
+        {
+            seed.AddRange(club, session);
+            seed.Entry(session).Property(s => s.CreatedOnUtc).CurrentValue = new DateTimeOffset(created);
+            await seed.SaveChangesAsync();
+        }
+        var editedAt = created.AddMinutes(3);
+        await using (var db = fixture.Open())
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var handler = new UpdateSessionCommandHandler(new SessionRepository(db), new FixedClock(editedAt));
+            var request = new UpdateSessionRequest(session.Title, session.StartTime, session.EndTime, session.CourtLocation,
+                session.CourtCount, session.MaxPlayers, session.DeadlineBooking, EarlyBookingEnabled: true, EarlyBookingMinutes: 1);
+            Assert.True((await handler.Handle(new UpdateSessionCommand(session.Id, request), CancellationToken.None)).IsSuccess);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        await using var verify = fixture.Open();
+        var saved = await verify.BadmintonSessions.SingleAsync(s => s.Id == session.Id);
+        Assert.False(saved.IsEarlyBooking(editedAt));
+        Assert.True(saved.PublicBookingOpenAt <= editedAt);
+    }
+
     [ReputationIntegrationFact]
     public async Task CapacityIncreaseAndCancellationDoNotDuplicateOrOverfillPromotions()
     {

@@ -14,11 +14,101 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
+using LegendsTeamVN.BadmintonClub.Application.Features.Sessions.Create;
+using LegendsTeamVN.BadmintonClub.Application.DTOs.Sessions.Requests;
+using Microsoft.EntityFrameworkCore;
+using LegendsTeamVN.BadmintonClub.Application.Features.Sessions.Update;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Tests.Features.Bookings;
 
 public sealed class EarlyBookingOpeningTests
 {
+    [Fact]
+    public async Task ShorteningElapsedPeriodOpensAndNotifiesRemainingMembers()
+    {
+        using var db = TestDbContextFactory.Create();
+        var created = DateTime.UtcNow;
+        var club = new ClubGroup(groupName: "Test club");
+        var role = new GroupRole(club.Id, "Member");
+        var user = new AppUser(Guid.NewGuid(), "Member");
+        var session = new BadmintonSession(club.Id, "Early", created.AddHours(4), created.AddHours(6), "Court",
+            courtCount: 1, deadlineBooking: created.AddHours(3));
+        Assert.True(session.ConfigureEarlyBooking(true, 120, created, created.AddHours(3), true).IsSuccess);
+        db.AddRange(club, role, user, session, new GroupMember(club.Id, user.Id, role.Id, "DAILY"));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var now = created.AddMinutes(3);
+        var sessions = TestDbContextFactory.CreateAttendanceSessionRepository(db);
+        var update = new UpdateSessionCommandHandler(sessions, new FixedClock(now));
+        var request = new UpdateSessionRequest(session.Title, session.StartTime, session.EndTime, session.CourtLocation,
+            session.CourtCount, session.MaxPlayers, session.DeadlineBooking, EarlyBookingEnabled: true, EarlyBookingMinutes: 1);
+        Assert.True((await update.Handle(new UpdateSessionCommand(session.Id, request), CancellationToken.None)).IsSuccess);
+        await db.SaveChangesAsync();
+        var saved = await db.BadmintonSessions.SingleAsync(s => s.Id == session.Id);
+        Assert.False(saved.IsEarlyBooking(now));
+        var open = new ProcessPublicBookingOpeningCommandHandler(sessions, new PublicBookingOpeningRepository(db),
+            new NotificationRepository(db), new OutboxRepository(db), new FixedClock(now));
+        Assert.True((await open.Handle(new ProcessPublicBookingOpeningCommand(session.Id), CancellationToken.None)).IsSuccess);
+        await db.SaveChangesAsync();
+        Assert.Single(await db.Notifications.Where(n => n.UserId == user.Id).ToListAsync());
+        Assert.Single(await db.OutboxMessages.Where(n => n.DestinationId == user.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreationNotifiesOnlyPaidVipAndOpeningNotifiesRemainingMembersOnce()
+    {
+        using var db = TestDbContextFactory.Create();
+        var now = DateTime.UtcNow;
+        var club = new ClubGroup(groupName: "Test club");
+        var role = new GroupRole(club.Id, "Member");
+        var vip = new AppUser(Guid.NewGuid(), "VIP");
+        var ordinary = new AppUser(Guid.NewGuid(), "Ordinary");
+        var unpaid = new AppUser(Guid.NewGuid(), "Unpaid");
+        var inactive = new AppUser(Guid.NewGuid(), "Inactive", isActive: false);
+        var booked = new AppUser(Guid.NewGuid(), "Already booked");
+        var vipMember = new GroupMember(club.Id, vip.Id, role.Id);
+        typeof(GroupMember).GetProperty(nameof(GroupMember.JoinedAt))!.SetValue(vipMember, now.AddYears(-1));
+        typeof(GroupMember).GetProperty(nameof(GroupMember.MonthlyMembershipSince))!.SetValue(vipMember, now.AddYears(-1));
+        var contribution = MonthlyContribution.Issue(vipMember, new GroupFeeRule(club.Id, monthlyFee: 100000m),
+            (short)Gender.Male, MonthlyContribution.CurrentMonth(now), vip.Id, now).Value;
+        Assert.True(contribution.ConfirmCollection(vipMember, 100000m, vip.Id, now).IsSuccess);
+        db.AddRange(club, role, vip, ordinary, unpaid, inactive, booked, vipMember, contribution,
+            new GroupMember(club.Id, ordinary.Id, role.Id, "DAILY"),
+            new GroupMember(club.Id, unpaid.Id, role.Id, "MONTHLY"),
+            new GroupMember(club.Id, inactive.Id, role.Id, "DAILY"),
+            new GroupMember(club.Id, booked.Id, role.Id, "DAILY"));
+        await db.SaveChangesAsync();
+        var create = new CreateSessionCommandHandler(new SessionRepository(db), new ClubRepository(db),
+            new ClubMemberRepository(db), new NotificationRepository(db), priorities: new BookingPriorityRepository(db),
+            clock: new FixedClock(now), outbox: new OutboxRepository(db));
+        var request = new CreateSessionRequest("Early", now.AddHours(4), now.AddHours(6), "Court",
+            DeadlineBooking: now.AddHours(3), EarlyBookingEnabled: true, EarlyBookingMinutes: 30);
+
+        var result = await create.Handle(new CreateSessionCommand(club.Id, request), CancellationToken.None);
+        Assert.True(result.IsSuccess);
+        await db.SaveChangesAsync();
+        Assert.Equal(new[] { vip.Id }, await db.Notifications.Select(n => n.UserId).ToArrayAsync());
+        Assert.Equal(new[] { vip.Id }, await db.OutboxMessages.Select(n => n.DestinationId).ToArrayAsync());
+
+        db.SessionBookings.Add(new SessionBooking(result.Value, booked.Id));
+        await db.SaveChangesAsync();
+
+        db.ChangeTracker.Clear();
+        var open = new ProcessPublicBookingOpeningCommandHandler(TestDbContextFactory.CreateAttendanceSessionRepository(db),
+            new PublicBookingOpeningRepository(db), new NotificationRepository(db), new OutboxRepository(db), new FixedClock(now.AddMinutes(30)));
+        Assert.True((await open.Handle(new ProcessPublicBookingOpeningCommand(result.Value), CancellationToken.None)).IsSuccess);
+        await db.SaveChangesAsync();
+        Assert.True((await open.Handle(new ProcessPublicBookingOpeningCommand(result.Value), CancellationToken.None)).IsSuccess);
+        await db.SaveChangesAsync();
+        var recipients = await db.Notifications.GroupBy(n => n.UserId).Select(g => new { UserId = g.Key, Count = g.Count() }).ToListAsync();
+        Assert.Equal(3, recipients.Count);
+        Assert.All(recipients, recipient => Assert.Equal(1, recipient.Count));
+        Assert.Contains(recipients, recipient => recipient.UserId == ordinary.Id);
+        Assert.Contains(recipients, recipient => recipient.UserId == unpaid.Id);
+        Assert.DoesNotContain(recipients, recipient => recipient.UserId == inactive.Id);
+        Assert.DoesNotContain(recipients, recipient => recipient.UserId == booked.Id);
+    }
+
     [Fact]
     public async Task EarlyPushIsSuppressedWhenVipStatusExpiresBeforeDelivery()
     {

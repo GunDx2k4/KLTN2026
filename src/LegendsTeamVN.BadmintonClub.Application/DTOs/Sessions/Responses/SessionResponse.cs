@@ -33,5 +33,7 @@ public sealed record SessionResponse(
     decimal? AdvanceAmount = null,
     int PlayersPerTeam = 2,
     bool EarlyBookingEnabled = false,
-    DateTime? PublicBookingOpenAt = null
+    DateTime? PublicBookingOpenAt = null,
+    DateTimeOffset? EarlyBookingStartedAt = null,
+    int? EarlyBookingMinutes = null
 );

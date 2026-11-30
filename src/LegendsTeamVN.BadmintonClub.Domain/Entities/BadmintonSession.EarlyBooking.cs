@@ -18,18 +18,21 @@ public partial class BadmintonSession
             return Result.Failure(Error.Validation("Session.InvalidEarlyBooking", "Thời gian phải sử dụng UTC."));
         if (!creating && !enabled && !EarlyBookingEnabled)
             return Result.Success();
-        if (!creating && (!EarlyBookingEnabled || PublicBookingOpenAt <= now))
+        if (!creating && (!EarlyBookingEnabled || PublicBookingOpenAt is null || PublicBookingOpenAt <= now))
             return Result.Failure(Error.Conflict("Session.AlreadyPublic", "Buổi đã mở đăng ký chung, không thể mở lại giai đoạn ưu tiên."));
         if (enabled)
         {
             if (!minutes.HasValue || minutes.Value <= 0 || minutes.Value > 525600)
                 return Result.Failure(Error.Validation("Session.InvalidEarlyBooking", "Thời gian ưu tiên phải là số phút dương hợp lệ."));
-            var opening = now.AddMinutes(minutes.Value);
+            var origin = creating ? now : CreatedOnUtc != default
+                ? CreatedOnUtc.UtcDateTime
+                : PublicBookingOpenAt!.Value.AddMinutes(-(InitialEarlyBookingMinutes ?? 0));
+            var opening = origin.AddMinutes(minutes.Value);
             if (opening >= deadline)
                 return Result.Failure(Error.Validation("Session.EarlyBookingDeadline", "Giờ mở đăng ký chung phải trước hạn đăng ký."));
             EarlyBookingEnabled = true;
-            PublicBookingOpenAt = opening;
-            if (creating) InitialEarlyBookingMinutes = minutes.Value;
+            PublicBookingOpenAt = !creating && opening <= now ? now : opening;
+            InitialEarlyBookingMinutes = minutes.Value;
         }
         else if (!creating)
         {

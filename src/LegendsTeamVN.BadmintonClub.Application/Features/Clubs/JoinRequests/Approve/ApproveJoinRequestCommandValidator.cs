@@ -11,5 +11,9 @@ public sealed class ApproveJoinRequestCommandValidator : AbstractValidator<Appro
 
         RuleFor(x => x.RequestId)
             .NotEmpty().WithMessage("Mã yêu cầu gia nhập không được để trống.");
+
+        RuleFor(x => x.MemberType)
+            .Must(value => string.IsNullOrWhiteSpace(value) || value is "MONTHLY" or "DAILY")
+            .WithMessage("Gói hội viên không hợp lệ.");
     }
 }
