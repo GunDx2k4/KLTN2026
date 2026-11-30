@@ -8,6 +8,6 @@ public sealed record MyMatchesResponse(Guid SessionId, string SessionStatus, str
     Guid? SelfPauseTargetMatchId, string? SelfPauseProgress);
 
 public sealed record PersonalMatchResponse(Guid MatchId, int CourtNumber, int RoundNumber, string Status,
-    DateTime? TimeStart, PersonalMatchPlayerResponse Teammate, IReadOnlyList<PersonalMatchPlayerResponse> Opponents);
+    DateTime? TimeStart, PersonalMatchPlayerResponse? Teammate, IReadOnlyList<PersonalMatchPlayerResponse> Opponents);
 
 public sealed record PersonalMatchPlayerResponse(Guid UserId, string Name);

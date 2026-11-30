@@ -15,7 +15,7 @@ public static class MyMatchesResponseMapper
             PersonalMatchPlayerResponse Player(MatchPlayer p) => new(p.UserId,
                 session.Bookings.FirstOrDefault(b => b.UserId == p.UserId)?.User?.FullName ?? "");
             return new(match.Id, match.CourtNumber, match.RoundNumber, match.Status.ToString(), match.TimeStart,
-                Player(match.Players.Single(p => p.UserId != userId && p.SideTeam == self.SideTeam)),
+                match.Players.SingleOrDefault(p => p.UserId != userId && p.SideTeam == self.SideTeam) is { } teammate ? Player(teammate) : null,
                 match.Players.Where(p => p.SideTeam != self.SideTeam).Select(Player).ToArray());
         }
         return new(session.Id, session.Status.ToString(), schedule.Phase, session.RotationVersion, now,

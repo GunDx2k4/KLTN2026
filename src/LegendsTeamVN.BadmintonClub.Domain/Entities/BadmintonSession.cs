@@ -16,6 +16,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     public int CourtCount { get; private set; }
     public int TargetPlayerPerCourt { get; private set; }
     public int MaxPlayers { get; private set; }
+    public int PlayersPerTeam { get; private set; } = 2;
     public DateTime DeadlineBooking { get; private set; }
     public DateTime? AttendanceCompletedAt { get; private set; }
     public Guid? AttendanceCompletedBy { get; private set; }
@@ -83,9 +84,12 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         SessionStatus status = SessionStatus.OPEN,
         string? address = null,
         decimal? lat = null,
-        decimal? lng = null)
+        decimal? lng = null,
+        int playersPerTeam = 2)
     {
         Id = Guid.NewGuid();
+        if (playersPerTeam is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(playersPerTeam));
+        PlayersPerTeam = playersPerTeam;
         GroupId = groupId;
         Title = title;
         StartTime = startTime;
@@ -171,6 +175,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         int maxPlayers,
         DateTime deadlineBooking)
     {
+        if (Status is SessionStatus.COMPLETED or SessionStatus.NOT_HELD)
+            throw new InvalidOperationException("Buổi chơi đã kết thúc, không thể chỉnh sửa.");
         if ((RotationStartedAt.HasValue || PublishedPreviewId.HasValue) && (StartTime != startTime || EndTime != endTime ||
             CourtCount != courtCount || MaxPlayers != maxPlayers || DeadlineBooking != deadlineBooking))
             throw new InvalidOperationException("Session operational parameters are frozen after rotation starts.");
@@ -185,8 +191,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public void UpdateExpenses(int shuttlecockUsed, decimal courtRentalCost, decimal extraExpense)
     {
-        if (PublishedPreviewId.HasValue || Fees.Count > 0)
-            throw new InvalidOperationException("Không thể thay đổi chi phí đã phát hành khoản thu.");
+        if (Status is SessionStatus.COMPLETED or SessionStatus.NOT_HELD || PublishedPreviewId.HasValue || Fees.Count > 0)
+            throw new InvalidOperationException("Không thể thay đổi chi phí buổi chơi đã kết thúc hoặc đã phát hành khoản thu.");
         if (shuttlecockUsed < 0 || !SettlementAllocationEngine.IsValidAmount(courtRentalCost) || !SettlementAllocationEngine.IsValidAmount(extraExpense))
             throw new ArgumentOutOfRangeException(nameof(shuttlecockUsed), "Chi phí không hợp lệ.");
         ShuttlecockUsed = shuttlecockUsed;
@@ -208,7 +214,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     }
 
     public decimal CalculateCollectedAmount() =>
-        Fees.Where(f => !f.IsDeleted && f.PaymentStatus == PaymentStatus.PAID).Sum(f => f.Amount);
+        Fees.Where(f => !f.IsDeleted).Sum(f => f.AdvanceApplied + (f.PaymentStatus == PaymentStatus.PAID ? f.Amount : 0m));
 
     public bool CanEditAttendance(DateTime now) =>
         !IsDeleted &&
@@ -229,7 +235,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public bool CanStartRotation(DateTime now) => !RotationStartedAt.HasValue && CanEditAttendance(now) &&
         (Status == SessionStatus.PLAYING || StartTime <= now) &&
-        AttendanceCompletedAt.HasValue && Bookings.Count(b => IsPlayerReady(b.UserId, now)) >= 4;
+        AttendanceCompletedAt.HasValue && Bookings.Count(b => IsPlayerReady(b.UserId, now)) >= PlayersPerTeam * 2;
 
     public Result ChangeAttendance(Guid userId, BookingStatus status, Guid actorId, DateTime now, bool generateProposals = true)
     {
@@ -309,7 +315,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         foreach (var recruitment in Recruitments.Where(r => !r.IsDeleted &&
                      r.Status is RecruitmentStatus.ACTIVE or RecruitmentStatus.FILLED))
         {
-            if (IsDeleted || now >= EndTime || Status is SessionStatus.CALCULATED or SessionStatus.COMPLETED)
+            if (IsDeleted || now >= EndTime || Status is SessionStatus.CALCULATED or SessionStatus.COMPLETED or SessionStatus.NOT_HELD)
                 recruitment.UpdateStatus(RecruitmentStatus.EXPIRED);
             else
                 recruitment.UpdateStatus(Status == SessionStatus.OPEN && RemainingRecruitmentSlots(recruitment) > 0
@@ -335,9 +341,10 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         if (!CanTransitionTo(status))
             throw new InvalidOperationException("Invalid session status transition.");
         Status = status;
+        ScheduleShortageCheck();
     }
 
-    public Result ChangeOperationalStatus(SessionStatus target, bool confirmRemainingNoShows, Guid actorId, DateTime now)
+    public Result ChangeOperationalStatus(SessionStatus target, bool confirmRemainingNoShows, Guid actorId, DateTime now, int? playersPerTeam = null)
     {
         if (RotationStartedAt.HasValue && target == SessionStatus.OPEN)
             return Result.Failure(Error.Conflict("Rotation.RegistrationLocked", "Không thể mở lại đăng ký sau khi bắt đầu điều phối."));
@@ -345,6 +352,17 @@ public partial class BadmintonSession : AggregateRoot<Guid>
             return Result.Failure(Error.Conflict("Rotation.StartMatchRequired", "Hãy bắt đầu trận đầu tiên để chuyển buổi sang đang chơi."));
         if (!CanTransitionTo(target))
             return Result.Failure(Error.Conflict("Session.InvalidTransition", "Không thể chuyển trạng thái buổi chơi về bước trước sau khi đã bắt đầu hoặc chốt buổi."));
+        if (target == SessionStatus.LOCKED && Status == SessionStatus.OPEN && ConfirmedPlayerCount() == 0)
+            return Result.Failure(Error.Conflict("Session.NoConfirmedPlayers", "Chưa có người đăng ký chính thức, không thể chốt danh sách."));
+        if (target == SessionStatus.PLAYING && Status != SessionStatus.PLAYING)
+        {
+            var mode = playersPerTeam ?? PlayersPerTeam;
+            if (mode is not (1 or 2))
+                return Result.Failure(Error.Validation("Session.InvalidMatchMode", "Chế độ thi đấu không hợp lệ."));
+            if (ConfirmedPlayerCount() < mode * 2)
+                return Result.Failure(Error.Conflict("Session.NotEnoughPlayers", $"Cần ít nhất {mode * 2} người đã xác nhận để bắt đầu buổi chơi."));
+            PlayersPerTeam = mode;
+        }
 
         var hasAnyBookings = Bookings.Any(b => !b.IsDeleted);
         if (target is SessionStatus.CALCULATED or SessionStatus.COMPLETED && hasAnyBookings && !PublishedPreviewId.HasValue)
@@ -382,7 +400,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         var utcStart = StartTime.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(StartTime, DateTimeKind.Utc) : StartTime.ToUniversalTime();
         var utcEnd = EndTime.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(EndTime, DateTimeKind.Utc) : EndTime.ToUniversalTime();
 
-        if (IsDeleted || Status == SessionStatus.COMPLETED)
+        if (IsDeleted || Status is SessionStatus.COMPLETED or SessionStatus.NOT_HELD)
             return Result.Failure(Error.Conflict("Settlement.Closed", "Buổi chơi đã đóng hoàn toàn, không thể phát hành lại."));
         if (!allowRepublish && (PublishedPreviewId.HasValue || Fees.Count > 0 || Status is SessionStatus.CALCULATED))
             return Result.Failure(Error.Conflict("Settlement.AlreadyPublished", "Buổi chơi đã đóng hoặc đã có khoản thu, không thể phát hành lại."));
@@ -409,7 +427,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         {
             if (PublishedPreviewId == previewId && PublishedRequestHash == requestHash && PublishedBy == actorId)
                 return Result.Success();
-            if (!allowRepublish)
+            if (!allowRepublish || AdvancePayments.Any(a => a.Received || a.Status == SessionAdvanceStatus.REVIEW))
                 return Result.Failure(Error.Conflict("Settlement.AlreadyPublished", "Buổi chơi đã phát hành khoản thu từ một yêu cầu khác."));
         }
         var calculated = SettlementAllocationEngine.Calculate(this, rule, users, memberships, costs, adjustments,
@@ -461,6 +479,13 @@ public partial class BadmintonSession : AggregateRoot<Guid>
                 feeIds.Add(fee.Id);
             }
         }
+        foreach (var advance in AdvancePayments.Where(a => !a.IsDeleted))
+        {
+            var memberFee = allocation.Members.FirstOrDefault(m => m.UserId == advance.UserId);
+            if (advance.Status == SessionAdvanceStatus.RECEIVED)
+                advance.Allocate(memberFee?.FinalAmount ?? 0m, "Khoản ứng còn dư sau chốt phí.", now);
+            else advance.Close("Buổi đã chốt sổ.", now);
+        }
         ApplyOperationalStatus(SessionStatus.CALCULATED, actorId, now);
         RaiseDomainEvent(new SettlementPublishedDomainEvent(Id, GroupId, previewId, actorId, now,
             Array.AsReadOnly(feeIds.ToArray())));
@@ -468,6 +493,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     }
 
     public bool CanTransitionTo(SessionStatus target) => Enum.IsDefined(target) &&
+        Status != SessionStatus.NOT_HELD && target != SessionStatus.NOT_HELD &&
         (!RotationStartedAt.HasValue || target != SessionStatus.OPEN) &&
         (!RotationStartedAt.HasValue || target != SessionStatus.PLAYING || Status == SessionStatus.PLAYING) &&
         (Status == target || Status switch
@@ -494,10 +520,15 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         if (RotationStartedAt.HasValue) return Result.Success();
         var allowed = ValidateRotation(now);
         if (allowed.IsFailure) return allowed;
-        if (actorId == Guid.Empty || !AttendanceCompletedAt.HasValue)
-            return Result.Failure(Error.Conflict("Rotation.AttendanceIncomplete", "Cần hoàn tất điểm danh trước khi điều phối."));
-        if (MatchRotationEngine.Candidates(this, now).Count < 4 || !HasFreeCourt())
-            return Result.Failure(Error.Conflict("Rotation.NotEnoughPlayers", "Cần sân trống và ít nhất 4 người sẵn sàng."));
+        if (actorId == Guid.Empty)
+            return Result.Failure(Error.Unauthorized("Rotation.ActorRequired", "Cần thông tin người điều phối."));
+        if (!AttendanceCompletedAt.HasValue)
+        {
+            AttendanceCompletedAt = now;
+            AttendanceCompletedBy = actorId;
+        }
+        if (MatchRotationEngine.Candidates(this, now).Count < PlayersPerTeam * 2 || !HasFreeCourt())
+            return Result.Failure(Error.Conflict("Rotation.NotEnoughPlayers", $"Cần sân trống và ít nhất {PlayersPerTeam * 2} người sẵn sàng."));
         RotationStartedAt = now;
         RotationStartedBy = actorId;
         if (Status == SessionStatus.OPEN) Status = SessionStatus.LOCKED;
@@ -515,7 +546,19 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         var allowed = ValidateRotation(now);
         if (allowed.IsFailure) return allowed;
         if (!RotationStartedAt.HasValue)
-            return Result.Failure(Error.Conflict("Rotation.NotInitialized", "Chưa bắt đầu điều phối."));
+        {
+            if (MatchRotationEngine.Candidates(this, now).Count >= PlayersPerTeam * 2 && HasFreeCourt())
+            {
+                RotationStartedAt = now;
+                if (!AttendanceCompletedAt.HasValue) AttendanceCompletedAt = now;
+                if (Status == SessionStatus.OPEN) Status = SessionStatus.LOCKED;
+                SynchronizeRecruitments(now);
+            }
+            else
+            {
+                return Result.Failure(Error.Conflict("Rotation.NotInitialized", "Chưa bắt đầu điều phối."));
+            }
+        }
         if (ReconcileRotation(now)) RecordRotationChange(now);
         return Result.Success();
     }
@@ -523,9 +566,9 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     public Result UpdateManualLineup(Guid matchId, IReadOnlyCollection<Guid>? teamA,
         IReadOnlyCollection<Guid>? teamB, long expectedRotationVersion, DateTime now)
     {
-        if (teamA is null || teamB is null || teamA.Count != 2 || teamB.Count != 2 ||
-            teamA.Concat(teamB).Any(id => id == Guid.Empty) || teamA.Concat(teamB).Distinct().Count() != 4 || expectedRotationVersion < 0)
-            return Result.Failure(Error.Validation("Rotation.InvalidLineup", "Cần 4 người khác nhau, mỗi đội đúng 2 người và version hợp lệ."));
+        if (teamA is null || teamB is null || teamA.Count != PlayersPerTeam || teamB.Count != PlayersPerTeam ||
+            teamA.Concat(teamB).Any(id => id == Guid.Empty) || teamA.Concat(teamB).Distinct().Count() != PlayersPerTeam * 2 || expectedRotationVersion < 0)
+            return Result.Failure(Error.Validation("Rotation.InvalidLineup", "Đội hình không phù hợp chế độ thi đấu hoặc version không hợp lệ."));
         var allowed = ValidateRotation(now);
         if (allowed.IsFailure) return allowed;
         if (!RotationStartedAt.HasValue)
@@ -699,6 +742,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
             b.RotationPauseSource == RotationPauseSource.Self && b.SelfPauseTargetMatchId is null))
             booking.BindSelfPauseTarget(match.Id);
         Status = SessionStatus.PLAYING;
+        ScheduleShortageCheck();
         UpdateRotationSchedule(now, true);
         RecordRotationChange(now, match);
         return Result.Success();
@@ -709,7 +753,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         var match = Matches.FirstOrDefault(m => m.Id == matchId && !m.IsDeleted);
         if (match is null) return Result.Failure(Error.NotFound("Match.NotFound", "Không tìm thấy trận đấu."));
         if (match.Status == MatchStatus.FINISHED) return Result.Success();
-        if (IsDeleted || Status is SessionStatus.CALCULATED or SessionStatus.COMPLETED ||
+        if (IsDeleted || Status is SessionStatus.CALCULATED or SessionStatus.COMPLETED or SessionStatus.NOT_HELD ||
             match.Status != MatchStatus.PLAYING || !match.TimeStart.HasValue || now < match.TimeStart.Value)
             return Result.Failure(Error.Conflict("Match.NotPlaying", "Chỉ được kết thúc trận đang thi đấu."));
         ValidateRotationPauseMetadata();
@@ -724,11 +768,14 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public Result PrepareRotationDeletion(DateTime now, string? deletedBy = null)
     {
+        if (Status is SessionStatus.COMPLETED or SessionStatus.NOT_HELD)
+            return Result.Failure(Error.Conflict("Session.Closed", "Buổi chơi đã kết thúc hoặc không diễn ra, không thể hủy."));
         if (Matches.Any(m => !m.IsDeleted && m.Status == MatchStatus.PLAYING))
             return Result.Failure(Error.Conflict("Session.ActiveMatches", "Hãy kết thúc các trận trước khi xóa buổi."));
         foreach (var match in Matches.Where(m => !m.IsDeleted && m.Status == MatchStatus.WAITING)) match.SkipMatch(now);
         // Mark only the session: DbSet.Remove would cascade-delete non-soft-deletable MatchPlayer history.
         IsDeleted = true;
+        NextShortageCheckAt = null;
         NextProposalCheckAt = null;
         DeletedOnUtc = new DateTimeOffset(now);
         DeletedBy = deletedBy;
@@ -745,8 +792,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     }
 
     private bool ValidProposal(SessionMatch match, DateTime now) => match.CourtNumber >= 1 && match.CourtNumber <= CourtCount &&
-        match.Players.Count == 4 && match.Players.Select(p => p.UserId).Distinct().Count() == 4 &&
-        match.Players.Count(p => p.SideTeam == SideTeam.TEAM_A) == 2 && match.Players.Count(p => p.SideTeam == SideTeam.TEAM_B) == 2 &&
+        match.Players.Count == PlayersPerTeam * 2 && match.Players.Select(p => p.UserId).Distinct().Count() == PlayersPerTeam * 2 &&
+        match.Players.Count(p => p.SideTeam == SideTeam.TEAM_A) == PlayersPerTeam && match.Players.Count(p => p.SideTeam == SideTeam.TEAM_B) == PlayersPerTeam &&
         match.Players.All(p => Bookings.Any(b => b.UserId == p.UserId && MatchRotationEngine.IsEligible(b)) &&
             MatchRotationEngine.HasRested(this, p.UserId, now));
 
@@ -763,8 +810,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         foreach (var court in Enumerable.Range(1, CourtCount))
         {
             if (Matches.Any(m => !m.IsDeleted && m.CourtNumber == court && m.Status is MatchStatus.WAITING or MatchStatus.PLAYING)) continue;
-            var selected = MatchRotationEngine.Candidates(this, now).Take(4).ToList();
-            if (selected.Count < 4) break;
+            var selected = MatchRotationEngine.Candidates(this, now).Take(PlayersPerTeam * 2).ToList();
+            if (selected.Count < PlayersPerTeam * 2) break;
             var round = Matches.Where(m => m.CourtNumber == court).Select(m => m.RoundNumber).DefaultIfEmpty(0).Max() + 1;
             Matches.Add(SessionMatch.Propose(Id, court, round, MatchRotationEngine.Balance(selected)));
             changed = true;

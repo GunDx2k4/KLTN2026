@@ -32,9 +32,10 @@ public static class MatchRotationEngine
 
     public static DateTime? NextCandidateTime(BadmintonSession session, DateTime now)
     {
+        var required = session.PlayersPerTeam * 2;
         var times = Unassigned(session).Select(b => EligibleAgainAt(session, b.UserId) ?? now)
-            .OrderBy(t => t).Take(4).ToList();
-        return times.Count == 4 ? (times[3] < now ? now : times[3]) : null;
+            .OrderBy(t => t).Take(required).ToList();
+        return times.Count == required ? (times[^1] < now ? now : times[^1]) : null;
     }
 
     public static IReadOnlyList<SessionBooking> Candidates(BadmintonSession session, DateTime now)
@@ -64,6 +65,7 @@ public static class MatchRotationEngine
     // The first two players form TEAM_A, the final two TEAM_B. Inputs are already priority ordered.
     public static IReadOnlyList<SessionBooking> Balance(IReadOnlyList<SessionBooking> selected)
     {
+        if (selected.Count == 2) return selected;
         if (selected.Count != 4) throw new ArgumentException("Exactly four players are required.", nameof(selected));
         var p = selected.OrderBy(b => b.UserId).ToArray();
         SkillLevel Score(int i) => p[i].User?.SkillLevel ?? SkillLevel.NB;

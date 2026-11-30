@@ -110,6 +110,18 @@ public sealed class PaymentReconciliationTests
     }
 
     [Fact]
+    public void PublishedFeeWithoutPreparedSnapshotConfirmsWithExactCode()
+    {
+        var (session, fee, bank) = Prepared(false);
+        var evidence = Evidence(fee.PaymentCode);
+        Assert.Equal(PaymentReconciliationDecision.MATCHED,
+            fee.ConfirmBankPayment(session, bank, "Vietcombank", evidence, Now));
+        Assert.Equal(PaymentStatus.PAID, fee.PaymentStatus);
+        Assert.Equal(PaymentMethod.BANK_TRANSFER, fee.PaymentMethod);
+        Assert.Equal(Now, fee.PaidAt);
+    }
+
+    [Fact]
     public void ManualRequiresActorAndReasonTogether()
     {
         var (session, fee, bank) = Prepared();

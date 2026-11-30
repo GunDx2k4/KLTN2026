@@ -17,8 +17,17 @@ public sealed class RotationService(ISessionRepository sessions, ICurrentUserSer
             return Result.Failure<BadmintonSession>(Error.Unauthorized("User.Unauthorized", "Vui lòng đăng nhập."));
         var resource = await sessions.FindSingleAsync(s => s.Id == id && !s.IsDeleted, ct);
         if (resource is null) return Result.Failure<BadmintonSession>(Error.NotFound("Session.NotFound", "Không tìm thấy buổi chơi."));
-        if (!await sessions.CanManageRotationAsync(resource.GroupId, actor, ct))
-            return Result.Failure<BadmintonSession>(Error.Forbidden("Rotation.Forbidden", "Bạn không có quyền điều phối tại nhóm này."));
+        var canManage = await sessions.CanManageRotationAsync(resource.GroupId, actor, ct);
+        if (write)
+        {
+            if (!canManage)
+                return Result.Failure<BadmintonSession>(Error.Forbidden("Rotation.Forbidden", "Bạn không có quyền điều phối tại nhóm này."));
+        }
+        else
+        {
+            if (!canManage && !await sessions.CanViewRotationAsync(resource.Id, resource.GroupId, actor, ct))
+                return Result.Failure<BadmintonSession>(Error.Forbidden("Rotation.Forbidden", "Bạn không có quyền xem bảng đấu buổi chơi này."));
+        }
         BadmintonSession? session;
         try { session = await sessions.GetRotationAsync(id, write, ct); }
         catch (InvalidLineupSnapshotException)

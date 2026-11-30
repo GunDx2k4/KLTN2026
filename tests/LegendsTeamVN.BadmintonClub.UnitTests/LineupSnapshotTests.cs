@@ -63,7 +63,7 @@ public sealed class LineupSnapshotTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(3)]
+    [InlineData(1)]
     [InlineData(5)]
     public void CaptureRejectsMissingOrExtraPlayers(int count)
     {

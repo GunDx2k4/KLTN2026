@@ -1,4 +1,5 @@
 using LegendsTeamVN.BadmintonClub.Application.DTOs.Reputation.Responses;
+using LegendsTeamVN.BadmintonClub.Application.Features.Sessions.Shortage;
 using LegendsTeamVN.BadmintonClub.Application.Features.Reputation.GetReputationAudit;
 using LegendsTeamVN.BadmintonClub.Application.DTOs.Settlement.Requests;
 using LegendsTeamVN.BadmintonClub.Application.DTOs.Settlement.Responses;
@@ -102,6 +103,10 @@ public class SessionEndpoint : EndpointGroupBase
         fr13Group.MapPut("{sessionId:guid}", UpdateSession)
             .WithName("UpdateSession")
             .WithSummary("Cập nhật thông tin vận hành buổi chơi (FR13)")
+            .RequireGroupPermission(GroupPermissions.Operations.SessionUpdate);
+
+        fr13Group.MapPut("{sessionId:guid}/shortage-reminder", SetShortageReminder)
+            .WithName("SetShortageReminder")
             .RequireGroupPermission(GroupPermissions.Operations.SessionUpdate);
 
         fr13Group.MapPatch("{sessionId:guid}/status", UpdateSessionStatus)
@@ -228,8 +233,7 @@ public class SessionEndpoint : EndpointGroupBase
             .WithName("GetRotation")
             .WithSummary("Xem trạng thái sân và đề xuất điều phối (FR15)")
             .Produces<RotationResponse>()
-            .RequireAuthorization("SessionOperations")
-            .RequireGroupPermission(GroupPermissions.Operations.MatchManage);
+            .RequireAuthorization("SessionOperations");
 
         fr15Group.MapPost("{sessionId:guid}/rotation/initialize", InitializeRotation)
             .WithName("InitializeRotation")
@@ -391,12 +395,21 @@ public class SessionEndpoint : EndpointGroupBase
         return result.Match(Results.NoContent);
     }
 
+    public sealed record SetShortageReminderRequest(int? DelayMinutes);
+
+    private static async Task<IResult> SetShortageReminder([FromRoute] Guid sessionId,
+        [FromBody] SetShortageReminderRequest request, ISender sender, CancellationToken ct)
+    {
+        var result = await sender.Send(new SetShortageReminderCommand(sessionId, request.DelayMinutes), ct);
+        return result.Match(Results.NoContent);
+    }
+
     private static async Task<IResult> UpdateSessionStatus(
         [FromRoute] Guid sessionId,
         [FromBody] UpdateSessionStatusRequest request,
         ISender sender)
     {
-        var command = new UpdateSessionStatusCommand(sessionId, request.Status, request.ConfirmRemainingNoShows);
+        var command = new UpdateSessionStatusCommand(sessionId, request.Status, request.ConfirmRemainingNoShows, request.PlayersPerTeam);
         var result = await sender.Send(command);
         return result.Match(Results.NoContent);
     }

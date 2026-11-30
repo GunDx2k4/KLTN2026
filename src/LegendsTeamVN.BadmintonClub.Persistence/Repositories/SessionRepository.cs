@@ -141,6 +141,8 @@ public class SessionRepository(BadmintonDbContext dbContext)
             }
         }
         session.ValidateRotationPauseMetadata();
+        if (forUpdate && session.AdvanceEnabled)
+            await DbContext.Entry(session).Collection(s => s.AdvancePayments).Query().Where(a => !a.IsDeleted).LoadAsync(cancellationToken);
         await DbContext.Entry(session).Collection(s => s.Recruitments).Query()
             .Where(r => !r.IsDeleted).LoadAsync(cancellationToken);
         return session;
@@ -174,6 +176,12 @@ public class SessionRepository(BadmintonDbContext dbContext)
             m.Group.IsActive && !m.Group.IsDeleted && m.User.IsActive && !m.User.IsDeleted &&
             m.RoleEntity.GroupId == groupId && !m.RoleEntity.IsDeleted &&
             m.RoleEntity.RolePermissions.Any(rp => rp.Permission.PermissionCode == GroupPermissions.Operations.MatchManage), cancellationToken);
+
+    public Task<bool> CanViewRotationAsync(Guid sessionId, Guid groupId, Guid userId, CancellationToken cancellationToken = default) =>
+        DbContext.BadmintonSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId && !s.IsDeleted && (
+            s.Bookings.Any(b => b.UserId == userId && !b.IsDeleted) ||
+            s.Group.Members.Any(m => m.UserId == userId && m.Status == ClubMemberStatus.ACTIVE && !m.IsDeleted)
+        ), cancellationToken);
 
     public async Task<BadmintonSession?> GetSettlementAsync(Guid sessionId, bool forUpdate, CancellationToken cancellationToken = default)
     {
@@ -245,7 +253,7 @@ public class SessionRepository(BadmintonDbContext dbContext)
             .Include(s => s.Bookings).ThenInclude(b => b.User)
             .Include(s => s.Fees).ThenInclude(f => f.User)
             .Include(s => s.Matches).ThenInclude(m => m.Players)
-            .Include(s => s.Recruitments).AsSplitQuery()
+            .Include(s => s.Recruitments).Include(s => s.AdvancePayments.Where(a => !a.IsDeleted)).AsSplitQuery()
             .SingleOrDefaultAsync(s => s.Id == sessionId && !s.IsDeleted, cancellationToken);
         if (session is null) return (null, null, Array.Empty<AppUser>(), Array.Empty<GroupMember>());
         if (session.GroupId != groupId.Value)
