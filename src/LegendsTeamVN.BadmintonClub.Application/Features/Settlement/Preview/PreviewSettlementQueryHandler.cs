@@ -21,6 +21,8 @@ public sealed class PreviewSettlementQueryHandler(ISessionRepository sessions, I
             return Result.Failure<SettlementPreviewResponse>(Error.NotFound("Session.NotFound", "Không tìm thấy buổi chơi."));
         if (!await sessions.CanManageFinanceAsync(session.GroupId, actor, ct))
             return Result.Failure<SettlementPreviewResponse>(Error.Forbidden("Settlement.Forbidden", "Bạn không có quyền quản lý tài chính nhóm."));
+        if (session.Status is Domain.Enums.SessionStatus.COMPLETED or Domain.Enums.SessionStatus.NOT_HELD)
+            return Result.Failure<SettlementPreviewResponse>(Error.Conflict("Settlement.Closed", "Buổi chơi đã kết thúc, không thể cập nhật chi phí hay số tiền đã chốt."));
         if (source.Rule is null)
             return Result.Failure<SettlementPreviewResponse>(Error.Validation("Settlement.PolicyRequired", "Câu lạc bộ chưa có biểu phí."));
         var now = clock.GetUtcNow().UtcDateTime;

@@ -292,6 +292,20 @@ public class SessionEndpoint : EndpointGroupBase
             .RequireAuthorization("SessionOperations")
             .RequireGroupPermission(GroupPermissions.Operations.MatchManage);
 
+        fr16Group.MapPut("{sessionId:guid}/courts/{courtNumber:int}/manual-lineup", AssignManualCourtLineup)
+            .WithName("AssignManualCourtLineup")
+            .WithSummary("Host xếp đội hình thủ công trực tiếp lên sân (FR16)")
+            .Produces<RotationResponse>()
+            .RequireAuthorization("SessionOperations")
+            .RequireGroupPermission(GroupPermissions.Operations.MatchManage);
+
+        fr16Group.MapPost("{sessionId:guid}/matches/{matchId:guid}/clear", ClearManualMatch)
+            .WithName("ClearManualMatch")
+            .WithSummary("Host làm trống trận đang chờ trên sân (FR16)")
+            .Produces<RotationResponse>()
+            .RequireAuthorization("SessionOperations")
+            .RequireGroupPermission(GroupPermissions.Operations.MatchManage);
+
         // --- FR17: LỊCH THI ĐẤU CÁ NHÂN ---
         fr17Group.MapGet("{sessionId:guid}/my-matches", GetMyMatches)
             .WithName("GetMyMatches")
@@ -693,6 +707,31 @@ public class SessionEndpoint : EndpointGroupBase
     {
         var command = new UpdateManualLineupCommand(sessionId, matchId, request.TeamA,
             request.TeamB, request.ExpectedRotationVersion);
+        var result = await sender.Send(command, cancellationToken);
+        return result.Match(onSuccess: data => Results.Ok(data));
+    }
+
+    private static async Task<IResult> AssignManualCourtLineup(
+        [FromRoute] Guid sessionId,
+        [FromRoute] int courtNumber,
+        [FromBody] UpdateManualLineupRequest request,
+        ISender sender,
+        CancellationToken cancellationToken)
+    {
+        var command = new AssignManualCourtLineupCommand(sessionId, courtNumber, request.TeamA,
+            request.TeamB, request.ExpectedRotationVersion);
+        var result = await sender.Send(command, cancellationToken);
+        return result.Match(onSuccess: data => Results.Ok(data));
+    }
+
+    private static async Task<IResult> ClearManualMatch(
+        [FromRoute] Guid sessionId,
+        [FromRoute] Guid matchId,
+        [FromBody] RestoreManualLineupRequest request,
+        ISender sender,
+        CancellationToken cancellationToken)
+    {
+        var command = new ClearManualMatchCommand(sessionId, matchId, request.ExpectedRotationVersion);
         var result = await sender.Send(command, cancellationToken);
         return result.Match(onSuccess: data => Results.Ok(data));
     }

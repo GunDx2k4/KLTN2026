@@ -186,5 +186,20 @@ public sealed class SessionClosingTests
         var f = new Fixture(); f.Add(BookingStatus.CHECKED_IN); SettlementTestData.Publish(f.Session, f.Actor, Now);
         Assert.True((await f.Handler.Handle(new(f.Session.Id, SessionStatus.COMPLETED), default)).IsSuccess);
         Assert.Equal(SessionStatus.COMPLETED, f.Session.Status);
+        Assert.Equal(Now, f.Session.CompletedAt);
+        Assert.Equal(f.Actor, f.Session.CompletedBy);
+    }
+
+    [Fact]
+    public async Task CompletedSessionCannotBeCompletedTwice()
+    {
+        var f = new Fixture(); f.Add(BookingStatus.CHECKED_IN); SettlementTestData.Publish(f.Session, f.Actor, Now);
+        Assert.True((await f.Handler.Handle(new(f.Session.Id, SessionStatus.COMPLETED), default)).IsSuccess);
+
+        var secondAttempt = await f.Handler.Handle(new(f.Session.Id, SessionStatus.COMPLETED), default);
+        Assert.True(secondAttempt.IsFailure);
+        Assert.Equal("Session.AlreadyCompleted", secondAttempt.Error.Code);
+        Assert.Equal(SessionStatus.COMPLETED, f.Session.Status);
+        Assert.Equal(Now, f.Session.CompletedAt);
     }
 }

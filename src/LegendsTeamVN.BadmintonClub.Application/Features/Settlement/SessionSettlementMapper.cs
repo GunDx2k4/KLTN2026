@@ -48,6 +48,6 @@ internal static class SessionSettlementMapper
             published ? session.MonthlyFundCovered : null, published ? session.TotalDiscount : null, published ? session.PolicyDelta : null,
             published ? session.RoundingDelta : null, published ? session.AdjustmentDelta : null,
             published ? session.BalanceDifference : null, session.PublishedAt, session.PublishedBy, fees, bankResponse,
-            session.Status.ToString());
+            session.Status.ToString(), session.CompletedAt);
     }
 }

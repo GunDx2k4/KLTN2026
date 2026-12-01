@@ -61,7 +61,8 @@ public sealed class GetSessionsByClubQueryHandler(
                 s.Lat,
                 s.Lng, s.MinimumPlayers, s.ShortageCheckMinutes,
                 s.ShortageReminderAt, s.ShortageReminderSent, s.NotHeldAt, s.AdvanceEnabled, s.AdvanceAmount, s.PlayersPerTeam,
-                s.EarlyBookingEnabled, s.PublicBookingOpenAt, s.CreatedOnUtc, s.InitialEarlyBookingMinutes
+                s.EarlyBookingEnabled, s.PublicBookingOpenAt, s.CreatedOnUtc, s.InitialEarlyBookingMinutes,
+                s.CompletedAt
             );
         }).ToList();
 

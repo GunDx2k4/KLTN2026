@@ -20,6 +20,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     public DateTime DeadlineBooking { get; private set; }
     public DateTime? AttendanceCompletedAt { get; private set; }
     public Guid? AttendanceCompletedBy { get; private set; }
+    public DateTime? CompletedAt { get; private set; }
+    public Guid? CompletedBy { get; private set; }
     public DateTime? RotationStartedAt { get; private set; }
     public Guid? RotationStartedBy { get; private set; }
     public long RotationVersion { get; private set; }
@@ -336,7 +338,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     public void UpdateStatus(SessionStatus status)
     {
         var hasAnyBookings = Bookings.Any(b => !b.IsDeleted);
-        if (status is SessionStatus.CALCULATED or SessionStatus.COMPLETED && hasAnyBookings && !PublishedPreviewId.HasValue)
+        var hasSettlementEvidence = PublishedPreviewId.HasValue || Fees.Any(f => !f.IsDeleted) || Status == SessionStatus.CALCULATED;
+        if (status is SessionStatus.CALCULATED or SessionStatus.COMPLETED && hasAnyBookings && !hasSettlementEvidence)
             throw new InvalidOperationException("Hãy phê duyệt và phát hành khoản thu trước khi chốt buổi.");
         if (!CanTransitionTo(status))
             throw new InvalidOperationException("Invalid session status transition.");
@@ -346,6 +349,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     public Result ChangeOperationalStatus(SessionStatus target, bool confirmRemainingNoShows, Guid actorId, DateTime now, int? playersPerTeam = null)
     {
+        if (Status == SessionStatus.COMPLETED && target == SessionStatus.COMPLETED)
+            return Result.Failure(Error.Conflict("Session.AlreadyCompleted", "Buổi chơi đã kết thúc trước đó, không thể kết thúc lần thứ hai."));
         if (RotationStartedAt.HasValue && target == SessionStatus.OPEN)
             return Result.Failure(Error.Conflict("Rotation.RegistrationLocked", "Không thể mở lại đăng ký sau khi bắt đầu điều phối."));
         if (RotationStartedAt.HasValue && target == SessionStatus.PLAYING && Status != SessionStatus.PLAYING)
@@ -365,7 +370,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         }
 
         var hasAnyBookings = Bookings.Any(b => !b.IsDeleted);
-        if (target is SessionStatus.CALCULATED or SessionStatus.COMPLETED && hasAnyBookings && !PublishedPreviewId.HasValue)
+        var hasSettlementEvidence = PublishedPreviewId.HasValue || Fees.Any(f => !f.IsDeleted) || Status == SessionStatus.CALCULATED;
+        if (target is SessionStatus.CALCULATED or SessionStatus.COMPLETED && hasAnyBookings && !hasSettlementEvidence)
             return Result.Failure(Error.Conflict("Settlement.ApprovalRequired", "Hãy phê duyệt và phát hành khoản thu trước khi chốt buổi."));
         if (target is SessionStatus.CALCULATED or SessionStatus.COMPLETED)
         {
@@ -386,6 +392,11 @@ public partial class BadmintonSession : AggregateRoot<Guid>
             foreach (var booking in Bookings.Where(b => !b.IsDeleted && b.Status == BookingStatus.CONFIRMED))
                 booking.MarkNoShow(actorId, now);
         UpdateStatus(target);
+        if (target == SessionStatus.COMPLETED)
+        {
+            CompletedAt ??= now;
+            CompletedBy ??= actorId;
+        }
         if (target is SessionStatus.CALCULATED or SessionStatus.COMPLETED) NextProposalCheckAt = null;
         if (target is SessionStatus.CALCULATED or SessionStatus.COMPLETED)
             foreach (var pending in Matches.Where(m => !m.IsDeleted && m.Status == MatchStatus.WAITING))
@@ -496,7 +507,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
     }
 
     public bool CanTransitionTo(SessionStatus target) => Enum.IsDefined(target) &&
-        Status != SessionStatus.NOT_HELD && target != SessionStatus.NOT_HELD &&
+        Status is not (SessionStatus.COMPLETED or SessionStatus.NOT_HELD) &&
+        target != SessionStatus.NOT_HELD &&
         (!RotationStartedAt.HasValue || target != SessionStatus.OPEN) &&
         (!RotationStartedAt.HasValue || target != SessionStatus.PLAYING || Status == SessionStatus.PLAYING) &&
         (Status == target || Status switch
@@ -604,6 +616,74 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         match.OriginalLineupSnapshot?.Validate();
         match.ApplyManualLineup(teamA, teamB);
         UpdateRotationSchedule(now, true);
+        RecordRotationChange(now);
+        return Result.Success();
+    }
+
+    public Result AssignManualCourtLineup(int courtNumber, IReadOnlyCollection<Guid>? teamA,
+        IReadOnlyCollection<Guid>? teamB, long expectedRotationVersion, DateTime now, Guid? actorId = null)
+    {
+        if (courtNumber < 1 || courtNumber > CourtCount)
+            return Result.Failure(Error.Validation("Rotation.InvalidCourt", "Số sân thi đấu không hợp lệ."));
+        if (teamA is null || teamB is null || expectedRotationVersion < 0 ||
+            teamA.Concat(teamB).Any(id => id == Guid.Empty) ||
+            !IsValidMatchLineup(teamA.Count, teamB.Count, teamA.Concat(teamB).Distinct().Count()))
+            return Result.Failure(Error.Validation("Rotation.InvalidLineup", "Đội hình không phù hợp chế độ thi đấu hoặc version không hợp lệ."));
+        var allowed = ValidateRotation(now);
+        if (allowed.IsFailure) return allowed;
+        if (expectedRotationVersion != RotationVersion)
+            return Result.Failure(Error.Conflict("Rotation.VersionConflict", "Đội hình đã thay đổi. Hãy tải lại."));
+        if (!RotationStartedAt.HasValue)
+        {
+            if (actorId is not Guid actor || actor == Guid.Empty)
+                return Result.Failure(Error.Conflict("Rotation.NotInitialized", "Chưa bắt đầu điều phối."));
+            RotationStartedAt = now;
+            RotationStartedBy = actor;
+            if (!AttendanceCompletedAt.HasValue)
+            {
+                AttendanceCompletedAt = now;
+                AttendanceCompletedBy = actor;
+            }
+            if (Status == SessionStatus.OPEN) Status = SessionStatus.LOCKED;
+            SynchronizeRecruitments(now);
+        }
+        var existing = Matches.SingleOrDefault(m => !m.IsDeleted && m.CourtNumber == courtNumber &&
+            m.Status is MatchStatus.WAITING or MatchStatus.PLAYING);
+        if (existing is not null)
+        {
+            if (existing.Status != MatchStatus.WAITING)
+                return Result.Failure(Error.Conflict("Rotation.CourtBusy", "Sân đang có trận thi đấu."));
+            return UpdateManualLineup(existing.Id, teamA, teamB, expectedRotationVersion, now);
+        }
+        var requested = teamA.Concat(teamB).ToHashSet();
+        if (requested.Any(id => !ManualPlayerIsEligible(id, now)) ||
+            Matches.Any(m => !m.IsDeleted && m.Status is MatchStatus.WAITING or MatchStatus.PLAYING &&
+                m.Players.Any(p => requested.Contains(p.UserId))))
+            return Result.Failure(Error.Conflict("Rotation.StaleProposal", "Đội hình, sân hoặc người chơi không còn khả dụng. Hãy tải lại."));
+        var round = Matches.Where(m => m.CourtNumber == courtNumber).Select(m => m.RoundNumber).DefaultIfEmpty(0).Max() + 1;
+        Matches.Add(SessionMatch.ProposeManual(Id, courtNumber, round, teamA, teamB));
+        UpdateRotationSchedule(now, true);
+        RecordRotationChange(now);
+        return Result.Success();
+    }
+
+    public Result ClearWaitingMatch(Guid matchId, long expectedRotationVersion, DateTime now)
+    {
+        if (expectedRotationVersion < 0)
+            return Result.Failure(Error.Validation("Rotation.InvalidVersion", "Version không được âm."));
+        var allowed = ValidateRotation(now);
+        if (allowed.IsFailure) return allowed;
+        if (!RotationStartedAt.HasValue)
+            return Result.Failure(Error.Conflict("Rotation.NotInitialized", "Chưa bắt đầu điều phối."));
+        if (expectedRotationVersion != RotationVersion)
+            return Result.Failure(Error.Conflict("Rotation.VersionConflict", "Đội hình đã thay đổi. Hãy tải lại."));
+        var match = Matches.SingleOrDefault(m => m.Id == matchId && m.SessionId == Id && !m.IsDeleted);
+        if (match is null) return Result.Failure(Error.NotFound("Match.NotFound", "Không tìm thấy trận đấu."));
+        if (match.Status == MatchStatus.SKIPPED) return Result.Success();
+        if (match.Status != MatchStatus.WAITING || match.TimeStart.HasValue || match.TimeEnd.HasValue)
+            return Result.Failure(Error.Conflict("Rotation.CannotClear", "Chỉ làm trống được trận đang chờ trên sân."));
+        match.SkipMatch(now);
+        NextProposalCheckAt = null;
         RecordRotationChange(now);
         return Result.Success();
     }

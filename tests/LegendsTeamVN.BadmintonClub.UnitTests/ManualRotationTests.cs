@@ -370,4 +370,28 @@ public sealed class ManualRotationTests
         s = Create(); m = s.Matches.Single(); Assert.True(s.ConfirmManualMatch(m.Id, s.RotationVersion, Now).IsSuccess);
         Assert.Null(m.OriginalLineupSnapshot);
     }
+
+    [Fact]
+    public void ClearAndAssignManualCourtLineupPersistAcrossEmptyCourtWithoutSchedulerOverwrite()
+    {
+        var s = Create();
+        var originalMatch = s.Matches.Single();
+        var clearVersion = s.RotationVersion;
+        Assert.True(s.ClearWaitingMatch(originalMatch.Id, clearVersion, Now).IsSuccess);
+        Assert.Equal(MatchStatus.SKIPPED, originalMatch.Status);
+        Assert.Null(s.NextProposalCheckAt);
+        Assert.Equal(clearVersion + 1, s.RotationVersion);
+        s.ProcessScheduledRotation(Now.AddSeconds(10), true);
+        Assert.True(s.HasFreeCourt());
+
+        var players = s.Bookings.Take(2).Select(b => b.UserId).ToArray();
+        var assignVersion = s.RotationVersion;
+        Assert.True(s.AssignManualCourtLineup(1, [players[0]], [players[1]], assignVersion, Now, Actor).IsSuccess);
+        var manualMatch = s.Matches.Single(m => m.Status == MatchStatus.WAITING);
+        Assert.Equal(2, manualMatch.Players.Count);
+        Assert.All(manualMatch.Players, p => Assert.True(p.IsManualSwapped));
+        Assert.Equal(assignVersion + 1, s.RotationVersion);
+        Assert.True(s.ConfirmManualMatch(manualMatch.Id, s.RotationVersion, Now).IsSuccess);
+        Assert.Equal(MatchStatus.PLAYING, manualMatch.Status);
+    }
 }

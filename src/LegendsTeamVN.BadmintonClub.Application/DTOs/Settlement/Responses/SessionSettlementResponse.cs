@@ -12,7 +12,7 @@ public sealed record SessionSettlementResponse(Guid SessionId, string State, int
     decimal? TotalReceivable, decimal TotalCollected, decimal? MonthlyFundCovered, decimal? TotalDiscount, decimal? PolicyDelta,
     decimal? RoundingDelta, decimal? AdjustmentDelta, decimal? BalanceDifference,
     DateTime? PublishedAt, Guid? PublishedBy, IReadOnlyList<MemberSettlementFeeResponse> MemberFees,
-    PaymentBankAccountResponse? BankAccount = null, string? SessionStatus = null);
+    PaymentBankAccountResponse? BankAccount = null, string? SessionStatus = null, DateTime? CompletedAt = null);
 public sealed record SettlementFormResponse(Guid SessionId, int ShuttlecockUsed, decimal ShuttlecockPrice,
     decimal CourtRentalCost, decimal ExtraExpense, SettlementRuleSnapshot? Rule,
     IReadOnlyList<SettlementParticipantResponse> Participants, int RemainingConfirmed);

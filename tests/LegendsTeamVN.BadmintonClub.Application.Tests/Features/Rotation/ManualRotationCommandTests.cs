@@ -177,6 +177,47 @@ public sealed class ManualRotationCommandTests
         Assert.False(validator.Validate(new LegendsTeamVN.BadmintonClub.Application.Features.Rotation.ConfirmManual.ConfirmManualMatchCommand(s.Id, m.Id, null)).IsValid);
     }
 
+    [Fact]
+    public async Task ClearAndAssignCourtCommandsTrackAddedMatchesAndNotifyChanges()
+    {
+        var now = DateTime.UtcNow;
+        var actor = Guid.NewGuid();
+        var s = new BadmintonSession(Guid.NewGuid(), "ManualEmpty", now.AddHours(-1), now.AddHours(1), "Sandbox", courtCount: 1);
+        for (var i = 0; i < 4; i++)
+        {
+            var booking = new SessionBooking(s.Id, Guid.NewGuid());
+            booking.MarkPresent(actor, now);
+            typeof(SessionBooking).GetProperty(nameof(booking.User))!.SetValue(booking, new AppUser(booking.UserId, $"P{i}"));
+            s.Bookings.Add(booking);
+        }
+        s.CompleteAttendance(actor, now);
+        var players = s.Bookings.Take(2).Select(b => b.UserId).ToArray();
+        var repo = Substitute.For<ISessionRepository>();
+        repo.FindSingleAsync().ReturnsForAnyArgs(s);
+        repo.GetRotationAsync(s.Id, true).Returns(s);
+        repo.CanManageRotationAsync(s.GroupId, actor).Returns(true);
+        repo.CanEditManualRotationAsync(s.GroupId, actor).Returns(true);
+        var user = Substitute.For<ICurrentUserService>();
+        user.UserId.Returns(actor);
+        var options = Substitute.For<IOptionsMonitor<SessionRotationOptions>>();
+        options.CurrentValue.Returns(new SessionRotationOptions { Enabled = true, ManualEditingEnabled = true });
+        var service = new RotationService(repo, user, new ConfirmClock(now), options);
+
+        var assignHandler = new AssignManualCourtLineupCommandHandler(service);
+        var assignResult = await assignHandler.Handle(new(s.Id, 1, [players[0]], [players[1]], s.RotationVersion), default);
+        Assert.True(assignResult.IsSuccess);
+        var assignedCourt = assignResult.Value!.Courts.Single();
+        Assert.Equal("Proposed", assignedCourt.State);
+        Assert.NotNull(assignedCourt.Match);
+        repo.Received(1).AddRotationMatches(Arg.Is<IEnumerable<SessionMatch>>(m => m.Count() == 1));
+
+        var clearHandler = new ClearManualMatchCommandHandler(service);
+        var clearResult = await clearHandler.Handle(new(s.Id, assignedCourt.Match!.MatchId, assignResult.Value.RotationVersion), default);
+        Assert.True(clearResult.IsSuccess);
+        Assert.Equal("Empty", clearResult.Value!.Courts.Single().State);
+        Assert.Null(clearResult.Value.Courts.Single().Match);
+    }
+
     private sealed class ConfirmClock(DateTime now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(now);

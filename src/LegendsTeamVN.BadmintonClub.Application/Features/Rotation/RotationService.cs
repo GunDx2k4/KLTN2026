@@ -65,6 +65,43 @@ public sealed class RotationService(ISessionRepository sessions, ICurrentUserSer
         return Result.Success(Map(session, now, true));
     }
 
+    public async Task<Result<RotationResponse>> AssignManualCourtLineupAsync(Guid id, int courtNumber,
+        IReadOnlyList<Guid>? teamA, IReadOnlyList<Guid>? teamB, long? expectedVersion, CancellationToken ct)
+    {
+        var loaded = await LoadManual(id, false, ct);
+        if (loaded.IsFailure) return Result.Failure<RotationResponse>(loaded.Error);
+        if (expectedVersion is null)
+            return Result.Failure<RotationResponse>(Error.Validation("Rotation.VersionRequired", "Cần expectedRotationVersion."));
+        var session = loaded.Value!;
+        var existing = session.Matches.SingleOrDefault(m => !m.IsDeleted && m.CourtNumber == courtNumber &&
+            m.Status == Domain.Enums.MatchStatus.WAITING);
+        var previous = existing?.Players.ToArray() ?? [];
+        var known = session.Matches.Select(m => m.Id).ToHashSet();
+        var version = session.RotationVersion;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var result = session.AssignManualCourtLineup(courtNumber, teamA, teamB, expectedVersion.Value, now, currentUser.UserId);
+        if (result.IsFailure) return Result.Failure<RotationResponse>(result.Error);
+        if (session.RotationVersion != version)
+        {
+            sessions.AddRotationMatches(session.Matches.Where(m => !known.Contains(m.Id)));
+            if (existing is not null) sessions.SynchronizeRotationPlayers(existing, previous);
+        }
+        return Result.Success(Map(session, now, true));
+    }
+
+    public async Task<Result<RotationResponse>> ClearManualMatchAsync(Guid id, Guid matchId,
+        long? expectedVersion, CancellationToken ct)
+    {
+        var loaded = await LoadManual(id, false, ct);
+        if (loaded.IsFailure) return Result.Failure<RotationResponse>(loaded.Error);
+        if (expectedVersion is null)
+            return Result.Failure<RotationResponse>(Error.Validation("Rotation.VersionRequired", "Cần expectedRotationVersion."));
+        var session = loaded.Value!;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var result = session.ClearWaitingMatch(matchId, expectedVersion.Value, now);
+        return result.IsFailure ? Result.Failure<RotationResponse>(result.Error) : Result.Success(Map(session, now, true));
+    }
+
     private async Task<Result<BadmintonSession>> LoadManual(Guid id, bool allowDisabled, CancellationToken ct)
     {
         var loaded = await Load(id, true, ct);
