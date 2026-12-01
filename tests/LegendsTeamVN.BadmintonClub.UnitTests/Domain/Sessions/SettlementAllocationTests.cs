@@ -38,18 +38,22 @@ public sealed class SettlementAllocationTests
     }
 
     [Fact]
-    public void DynamicAllMembersSplitCostsAndFemaleDiscountApplies()
+    public void DynamicSettlementUsesMonthlyFundAndAppliesFemaleDiscountToDailyMember()
     {
         var f = new Fixture { Costs = new(3, 30000, 300000, 0) };
         var monthly = f.Add("MONTHLY", expiry: Now);
         var male = f.Add(); var female = f.Add(gender: (short)Gender.Female);
         f.Rule = new(f.Session.GroupId, FeeMode.DYNAMIC, femaleDiscountDaily: 10000);
         var r = f.Calculate().Value;
-        Assert.Equal(390000m, r.TotalCost); Assert.Equal(380000m, r.TotalReceivable);
-        Assert.Equal(0m, r.MonthlyFundCovered); Assert.Equal(-10000m, r.PolicyDelta);
-        Assert.Equal(130000m, r.Members.Single(m => m.UserId == monthly).FinalAmount);
+        Assert.Equal(390000m, r.TotalCost); Assert.Equal(250000m, r.TotalReceivable);
+        Assert.Equal(130000m, r.MonthlyFundCovered); Assert.Equal(-10000m, r.PolicyDelta);
+        Assert.Equal(0m, r.Members.Single(m => m.UserId == monthly).FinalAmount);
         Assert.Equal(130000m, r.Members.Single(m => m.UserId == male).FinalAmount);
         Assert.Equal(120000m, r.Members.Single(m => m.UserId == female).FinalAmount);
+        Assert.True(f.Publish().IsSuccess);
+        var monthlyFee = f.Session.Fees.Single(fee => fee.UserId == monthly);
+        Assert.Equal(0m, monthlyFee.Amount);
+        Assert.Equal(PaymentStatus.EXEMPT, monthlyFee.PaymentStatus);
     }
 
     [Fact]
@@ -153,19 +157,24 @@ public sealed class SettlementAllocationTests
         Assert.All(r.Members, l => { Assert.Equal(0m, l.DiscountApplied); Assert.Equal(0m, l.FinalAmount); });
     }
 
-    [Fact]
-    public void DynamicMonthlyMembersSplitActualCosts()
+    [Theory]
+    [InlineData(false, 120000, 0, 0, 120000)]
+    [InlineData(true, 100000, 10000, 20000, 150000)]
+    public void DynamicMonthlyCoverageDoesNotIncreaseOtherPlayersShares(bool courtOnly,
+        int covered, int femaleAmount, int maleAmount, int totalReceivable)
     {
-        var f = new Fixture { Costs = new(1, 30000, 300000, 30000) };
+        var f = new Fixture { Costs = new(1, 30000, 300000, 30000, MonthlyExemptCourtOnly: courtOnly) };
         var female = f.Add("MONTHLY", (short)Gender.Female, Now);
         var male = f.Add("MONTHLY", (short)Gender.Male, Now);
+        var daily = f.Add();
         f.Rule = new(f.Session.GroupId, FeeMode.DYNAMIC, femaleDiscountDaily: 10000);
         var r = f.Calculate().Value;
         Assert.Equal(360000m, r.TotalCost);
-        Assert.Equal(0m, r.MonthlyFundCovered);
-        Assert.Equal(170000m, r.Members.Single(m => m.UserId == female).FinalAmount);
-        Assert.Equal(180000m, r.Members.Single(m => m.UserId == male).FinalAmount);
-        Assert.Equal(350000m, r.TotalReceivable);
+        Assert.Equal(covered * 2m, r.MonthlyFundCovered);
+        Assert.Equal(femaleAmount, r.Members.Single(m => m.UserId == female).FinalAmount);
+        Assert.Equal(maleAmount, r.Members.Single(m => m.UserId == male).FinalAmount);
+        Assert.Equal(120000m, r.Members.Single(m => m.UserId == daily).FinalAmount);
+        Assert.Equal(totalReceivable, r.TotalReceivable);
     }
 
     [Fact]
