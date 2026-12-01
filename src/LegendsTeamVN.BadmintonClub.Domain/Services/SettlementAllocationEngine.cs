@@ -86,25 +86,20 @@ public static class SettlementAllocationEngine
 
                 decimal monthlyCovered;
                 decimal baseAmount;
-                if (rule.FeeMode == FeeMode.DYNAMIC)
+                if (isMonthlyMember)
                 {
-                    // Chia Thực Tế: chia đều chi phí thực tế cho mỗi người tham gia
-                    monthlyCovered = 0m;
-                    baseAmount = actualShare;
+                    monthlyCovered = costs.MonthlyExemptCourtOnly ? courtShares[index] : actualShare;
+                    baseAmount = actualShare - monthlyCovered;
                 }
                 else
                 {
-                    // Định Mức Cố Định: chỉ hội viên đã đóng tiền tháng (còn hạn) mới được miễn tiền chơi
-                    if (isMonthlyMember)
+                    monthlyCovered = 0m;
+                    baseAmount = rule.FeeMode switch
                     {
-                        monthlyCovered = costs.MonthlyExemptCourtOnly ? courtShares[index] : actualShare;
-                        baseAmount = costs.MonthlyExemptCourtOnly ? (shuttleShares[index] + extraShares[index]) : 0m;
-                    }
-                    else
-                    {
-                        monthlyCovered = 0m;
-                        baseAmount = priceType.Value == PriceType.GUEST ? rule.GuestFee : rule.DailyMemberFee;
-                    }
+                        FeeMode.DYNAMIC => actualShare,
+                        _ when priceType.Value == PriceType.GUEST => rule.GuestFee,
+                        _ => rule.DailyMemberFee
+                    };
                 }
 
                 var configuredDiscount = user.Gender != (short)Gender.Female ? 0m : priceType.Value switch
