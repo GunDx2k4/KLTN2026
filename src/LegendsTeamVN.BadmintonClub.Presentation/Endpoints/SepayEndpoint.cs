@@ -12,6 +12,7 @@ using LegendsTeamVN.BadmintonClub.Application.Features.Payments.SepaySetup.ListB
 using LegendsTeamVN.BadmintonClub.Application.Features.Payments.SepaySetup.ListConnections;
 using LegendsTeamVN.BadmintonClub.Application.Features.Payments.SepaySetup.SelectBank;
 using LegendsTeamVN.BadmintonClub.Application.Features.Payments.SepaySetup.StartConnection;
+using LegendsTeamVN.BadmintonClub.Application.Features.Payments.SepaySetup.SyncTransactions;
 using LegendsTeamVN.BadmintonClub.Domain.Constants;
 using LegendsTeamVN.BadmintonClub.Presentation.Extensions;
 using LegendsTeamVN.BadmintonClub.Presentation.Security;
@@ -78,6 +79,7 @@ public sealed class ClubSepayEndpoint : EndpointGroupBase
         group.MapGet("connections", Connections);
         group.MapPost("account", Select);
         group.MapPost("activate", Activate);
+        group.MapPost("sync", Sync);
         group.MapDelete("", Disconnect);
         group.MapDelete("connections/{connectionId:guid}", DisconnectById);
     }
@@ -113,6 +115,11 @@ public sealed class ClubSepayEndpoint : EndpointGroupBase
         context.Response.Headers.CacheControl = "no-store";
         return (await sender.Send(new ActivateSepayConnectionCommand(groupId), ct)).ToSepayHttpResult(context);
     }
+    private static async Task<IResult> Sync(Guid groupId, HttpContext context, ISender sender, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        return (await sender.Send(new SyncClubSepayTransactionsCommand(groupId), ct)).ToSepayHttpResult(context);
+    }
     private static async Task<IResult> Disconnect(Guid groupId, HttpContext context, ISender sender, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -141,7 +148,24 @@ public sealed class SepayWebhookEndpoint : EndpointGroupBase
 
     private static async Task<IResult> Receive(Guid bankAccountId, HttpRequest request, ISender sender, CancellationToken ct)
     {
-        request.HttpContext.Response.Headers.CacheControl = "no-store";
+        var start = Stopwatch.GetTimestamp();
+        var context = request.HttpContext;
+        context.Response.Headers.CacheControl = "no-store";
+        var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger<SepayWebhookEndpoint>();
+        var traceId = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier;
+        var signature = request.Headers["X-SePay-Signature"].ToString();
+        var timestamp = request.Headers["X-SePay-Timestamp"].ToString();
+
+        logger.LogInformation(
+            "Tiếp nhận webhook SePay đến. BankAccountId={BankAccountId}, ConnectionId={ConnectionId}, ContentType={ContentType}, ContentLength={ContentLength}, HasSignature={HasSignature}, HasTimestamp={HasTimestamp}, TraceId={TraceId}.",
+            bankAccountId,
+            request.Query["connectionId"].ToString(),
+            request.ContentType,
+            request.ContentLength,
+            !string.IsNullOrWhiteSpace(signature),
+            !string.IsNullOrWhiteSpace(timestamp),
+            traceId);
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(25));
         if (!request.HasJsonContentType()) return Reject(StatusCodes.Status415UnsupportedMediaType, "ExpectedJson");
@@ -156,10 +180,29 @@ public sealed class SepayWebhookEndpoint : EndpointGroupBase
                 if (body.Length + count > 65536) return Reject(StatusCodes.Status413PayloadTooLarge, "PayloadTooLarge");
                 await body.WriteAsync(buffer.AsMemory(0, count), deadline.Token);
             }
-            var result = await sender.Send(new ProcessSepayWebhookCommand(bankAccountId, body.ToArray(),
-                request.Headers["X-SePay-Signature"].ToString(), request.Headers["X-SePay-Timestamp"].ToString()), deadline.Token);
+            var result = await sender.Send(new ProcessSepayWebhookCommand(bankAccountId, body.ToArray(), signature, timestamp), deadline.Token);
             if (result.IsFailure && result.Error.Type == ErrorType.Failure)
+            {
+                LogCompletion(StatusCodes.Status503ServiceUnavailable, result.Error.Code);
                 return Results.Json(new { success = false }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            if (result.IsFailure)
+            {
+                var statusCode = result.Error.Type switch
+                {
+                    ErrorType.Validation => StatusCodes.Status400BadRequest,
+                    ErrorType.NotFound => StatusCodes.Status404NotFound,
+                    ErrorType.Conflict => StatusCodes.Status409Conflict,
+                    ErrorType.Unauthorized => StatusCodes.Status401Unauthorized,
+                    ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+                    _ => StatusCodes.Status500InternalServerError
+                };
+                LogCompletion(statusCode, result.Error.Code);
+            }
+            else
+            {
+                LogCompletion(StatusCodes.Status200OK, "Accepted");
+            }
             return result.Match(onSuccess: data => Results.Json(data));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -176,10 +219,14 @@ public sealed class SepayWebhookEndpoint : EndpointGroupBase
 
         void LogRejection(int status, string reason)
         {
-            var context = request.HttpContext;
-            var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger<SepayWebhookEndpoint>();
-            logger.LogWarning("Webhook SePay dừng tại API. BankAccountId={BankAccountId}, StatusCode={StatusCode}, Reason={Reason}, TraceId={TraceId}.",
-                bankAccountId, status, reason, Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier);
+            logger.LogWarning("Webhook SePay dừng tại API. BankAccountId={BankAccountId}, StatusCode={StatusCode}, Reason={Reason}, ElapsedMs={ElapsedMs}, TraceId={TraceId}.",
+                bankAccountId, status, reason, Stopwatch.GetElapsedTime(start).TotalMilliseconds, traceId);
+        }
+
+        void LogCompletion(int status, string outcome)
+        {
+            logger.LogInformation("Phản hồi webhook SePay. BankAccountId={BankAccountId}, StatusCode={StatusCode}, Outcome={Outcome}, ElapsedMs={ElapsedMs}, TraceId={TraceId}.",
+                bankAccountId, status, outcome, Stopwatch.GetElapsedTime(start).TotalMilliseconds, traceId);
         }
     }
 }

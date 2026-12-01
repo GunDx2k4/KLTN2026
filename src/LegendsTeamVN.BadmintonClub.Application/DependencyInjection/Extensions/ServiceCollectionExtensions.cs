@@ -29,6 +29,8 @@ public static class ServiceCollectionExtensions
             LegendsTeamVN.Core.Utilities.Results.Result<DTOs.Payments.Responses.SepayWebhookResponse>>), typeof(Features.Payments.Reconciliation.Webhook.SepayWebhookSecurityBehavior)));
         services.Insert(transactionIndex + 1, ServiceDescriptor.Transient(typeof(MediatR.IPipelineBehavior<Features.Payments.Reconciliation.Webhook.ProcessSepayWebhookCommand,
             LegendsTeamVN.Core.Utilities.Results.Result<DTOs.Payments.Responses.SepayWebhookResponse>>), typeof(Features.Payments.Reconciliation.Webhook.SepayWebhookLockBehavior)));
+        services.Insert(transactionIndex + 2, ServiceDescriptor.Transient(typeof(MediatR.IPipelineBehavior<Features.Payments.Reconciliation.Webhook.IngestSepayEvidenceCommand,
+            LegendsTeamVN.Core.Utilities.Results.Result<Features.Payments.Reconciliation.Webhook.SepayEvidenceIngestionOutcome>>), typeof(Features.Payments.Reconciliation.Webhook.IngestSepayEvidenceLockBehavior)));
         services.AddScoped<Features.Ledger.LedgerWriteSupport>();
         transactionIndex = services.ToList().FindIndex(d => d.ServiceType == typeof(MediatR.IPipelineBehavior<,>) &&
             d.ImplementationType == typeof(LegendsTeamVN.Core.Application.Behaviors.UnitOfWorkBehavior<,>));

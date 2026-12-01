@@ -19,6 +19,12 @@ public interface ISepaySetupService
     Task<SepayConnectionResponse> DisconnectAsync(Guid groupId, Guid actor, Guid? connectionId, CancellationToken ct);
 }
 
+public interface ISepayTransactionSyncService
+{
+    Task<SepaySyncResultResponse> SyncClubAsync(Guid groupId, Guid actor, CancellationToken ct);
+    Task<int> SyncAllConnectedAsync(CancellationToken ct);
+}
+
 public sealed class SepaySetupException(string code, string message, int status = 409) : Exception(message)
 {
     public string Code { get; } = code;

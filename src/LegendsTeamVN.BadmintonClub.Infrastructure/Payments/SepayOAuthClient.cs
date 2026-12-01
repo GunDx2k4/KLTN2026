@@ -5,11 +5,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+using LegendsTeamVN.BadmintonClub.Domain.Services;
 using Microsoft.Extensions.Logging;
 
 namespace LegendsTeamVN.BadmintonClub.Infrastructure.Payments;
 
-public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogger<SepayOAuthClient> logger) : ISepayOAuthClient
+public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogger<SepayOAuthClient> logger)
+    : ISepayOAuthClient, ISepayTransactionClient
 {
     private const string Origin = "https://my.sepay.vn";
 
@@ -121,6 +123,144 @@ public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogge
     {
         using var request = Authorized(HttpMethod.Delete, "/api/v1/webhooks/" + id, token);
         using var response = await SendRequestAsync(request, ct, allowNotFound: true);
+    }
+
+    public async Task<IReadOnlyList<PaymentReconciliationEvidence>> TransactionsAsync(string token, string accountNumber, DateTime? fromUtc, CancellationToken ct)
+    {
+        var query = "/api/v1/transactions?account_number=" + Uri.EscapeDataString(accountNumber);
+        if (fromUtc.HasValue)
+        {
+            var vnTime = fromUtc.Value.Kind == DateTimeKind.Utc
+                ? fromUtc.Value.AddHours(7)
+                : fromUtc.Value.ToUniversalTime().AddHours(7);
+            query += "&transaction_date_min=" + Uri.EscapeDataString(vnTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+        }
+
+        var rows = await PagesAsync(query, token, ct);
+        var results = new List<PaymentReconciliationEvidence>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (TryParseTransaction(row) is { } parsed)
+                results.Add(parsed);
+        }
+        return results;
+    }
+
+    private PaymentReconciliationEvidence? TryParseTransaction(JsonElement row)
+    {
+        if (row.ValueKind != JsonValueKind.Object) return null;
+        var id = TryParseInt64(row, "id");
+        if (id is not > 0) return null;
+
+        var accountNumber = FirstNonEmptyText(row, "account_number", "accountNumber");
+        if (string.IsNullOrWhiteSpace(accountNumber) || accountNumber.Length > 100) return null;
+
+        var gateway = FirstNonEmptyText(row, "gateway", "bank_brand_name");
+        if (string.IsNullOrWhiteSpace(gateway) || gateway.Length > 100) return null;
+
+        var transactionUtc = TryParseTransactionDate(FirstNonEmptyText(row, "transaction_date", "transactionDate"));
+        if (transactionUtc is null) return null;
+
+        var (direction, amount) = ResolveDirectionAndAmount(row);
+        if (direction is not ("in" or "out") || amount <= 0 ||
+            amount != decimal.Truncate(amount) || amount > 9999999999999999m)
+            return null;
+
+        var subAccount = NullableText(row, "sub_account", "subAccount");
+        if (subAccount is { Length: > 100 }) return null;
+
+        var referenceCode = NullableText(row, "reference_number", "reference_code", "referenceCode");
+        if (referenceCode is { Length: > 100 }) return null;
+
+        var content = FirstText(row, "transaction_content", "content") ?? string.Empty;
+        return new PaymentReconciliationEvidence(
+            id.Value,
+            gateway,
+            accountNumber,
+            subAccount,
+            direction,
+            amount,
+            transactionUtc.Value,
+            referenceCode,
+            content);
+    }
+
+    private static (string Direction, decimal Amount) ResolveDirectionAndAmount(JsonElement row)
+    {
+        var explicitType = FirstNonEmptyText(row, "transfer_type", "transferType").ToLowerInvariant();
+        if (explicitType is "in" or "out")
+        {
+            var transferAmount = TryParseDecimal(row, "transfer_amount", "transferAmount");
+            if (transferAmount.HasValue) return (explicitType, transferAmount.Value);
+        }
+
+        var amountIn = TryParseDecimal(row, "amount_in") ?? 0m;
+        if (amountIn > 0) return ("in", amountIn);
+
+        var amountOut = TryParseDecimal(row, "amount_out") ?? 0m;
+        if (amountOut > 0) return ("out", amountOut);
+
+        return (string.Empty, 0m);
+    }
+
+    private static DateTime? TryParseTransactionDate(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (DateTime.TryParseExact(raw.Trim(), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeSpan.FromHours(7)).UtcDateTime;
+        if (DateTimeOffset.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var offset))
+            return offset.UtcDateTime;
+        return null;
+    }
+
+    private static long? TryParseInt64(JsonElement row, string name)
+    {
+        if (!row.TryGetProperty(name, out var value)) return null;
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt64(out var n) => n,
+            JsonValueKind.String when long.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) => s,
+            _ => null
+        };
+    }
+
+    private static decimal? TryParseDecimal(JsonElement row, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (!row.TryGetProperty(name, out var value)) continue;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var d)) return d;
+            if (value.ValueKind == JsonValueKind.String &&
+                decimal.TryParse(value.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var s))
+                return s;
+        }
+        return null;
+    }
+
+    private static string FirstNonEmptyText(JsonElement row, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var value = Text(row, name);
+            if (!string.IsNullOrWhiteSpace(value)) return value.Trim();
+        }
+        return string.Empty;
+    }
+
+    private static string? FirstText(JsonElement row, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (row.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String)
+                return prop.GetString();
+        }
+        return null;
+    }
+
+    private static string? NullableText(JsonElement row, params string[] names)
+    {
+        var value = FirstText(row, names);
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     private async Task<IReadOnlyList<JsonElement>> PagesAsync(string path, string token, CancellationToken ct)

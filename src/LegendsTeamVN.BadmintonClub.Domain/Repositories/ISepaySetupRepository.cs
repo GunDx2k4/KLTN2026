@@ -10,6 +10,7 @@ public interface ISepaySetupRepository
     Task<ClubSepayConnection?> GetConnectionByIdAsync(Guid connectionId, CancellationToken ct);
     Task<ClubSepayConnection?> GetWebhookConnectionAsync(Guid bankAccountId, CancellationToken ct);
     Task<IReadOnlyList<ClubSepayConnection>> ListConnectionsAsync(Guid groupId, CancellationToken ct);
+    Task<IReadOnlyList<ClubSepayConnection>> ListConnectedAsync(CancellationToken ct);
     Task<bool> HasConnectionsAsync(CancellationToken ct);
     Task<bool> IsProviderBankInUseAsync(long companyId, long providerBankId, Guid connectionId, CancellationToken ct);
     void AddApplication(SepayApplicationSettings settings);

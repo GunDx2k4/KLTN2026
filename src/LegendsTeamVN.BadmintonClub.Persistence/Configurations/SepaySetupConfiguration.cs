@@ -28,6 +28,9 @@ public sealed class ClubSepayConnectionConfiguration : IEntityTypeConfiguration<
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Gateway).HasMaxLength(100);
         builder.Property(x => x.Status).HasMaxLength(20);
+        builder.Property(x => x.LastSyncStatus).HasMaxLength(30);
+        builder.Property(x => x.LastSyncError).HasMaxLength(500);
+        builder.Property(x => x.LastSyncedTransactionsCount).HasDefaultValue(0);
         builder.Property(x => x.Revision).IsConcurrencyToken();
         builder.HasIndex(x => x.BankAccountId).IsUnique().HasFilter("\"Status\" <> 'DISCONNECTED'");
         builder.HasIndex(x => new { x.CompanyId, x.ProviderBankAccountId }).IsUnique()

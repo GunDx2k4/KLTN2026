@@ -224,6 +224,78 @@ public sealed class SepayOAuthClientTests
         Assert.All(logger.Messages, message => Assert.DoesNotContain("private-", message));
     }
 
+    [Fact]
+    public async Task TransactionsAsyncParsesApiRowsPaginationAndVietnamTimeFilter()
+    {
+        var calls = 0;
+        using var http = new HttpClient(new Handler(request =>
+        {
+            calls++;
+            Assert.Equal("my.sepay.vn", request.RequestUri!.Host);
+            Assert.Equal("/api/v1/transactions", request.RequestUri.AbsolutePath);
+            Assert.Contains("account_number=0399063596", request.RequestUri.Query);
+            Assert.Contains("transaction_date_min=2026-11-30%2007%3A00%3A00", request.RequestUri.Query);
+            Assert.Contains("page=" + calls, request.RequestUri.Query);
+
+            if (calls == 1)
+            {
+                return Task.FromResult(Json(new
+                {
+                    status = "success",
+                    data = new object[]
+                    {
+                        new
+                        {
+                            id = "103956421",
+                            bank_brand_name = "MBBank",
+                            transaction_date = "2026-12-01 11:26:00",
+                            account_number = "0399063596",
+                            sub_account = (string?)null,
+                            amount_in = "2000.00",
+                            amount_out = "0.00",
+                            reference_number = "FT26335768391905",
+                            transaction_content = "CLB 067FA994F9CC 01A12D8EEF2E"
+                        }
+                    },
+                    meta = new { pagination = new { current_page = 1, last_page = 2 } }
+                }));
+            }
+
+            return Task.FromResult(Json(new
+            {
+                status = "success",
+                data = new object[]
+                {
+                    new
+                    {
+                        id = 103570026L,
+                        gateway = "MBBank",
+                        transaction_date = "2026-11-29 21:27:00",
+                        account_number = "0399063596",
+                        sub_account = "",
+                        amount_in = "0.00",
+                        amount_out = "6000.00",
+                        reference_number = "FT26334975658108",
+                        transaction_content = "NGUYEN CONG HOAN chuyen tien"
+                    }
+                },
+                meta = new { pagination = new { current_page = 2, last_page = 2 } }
+            }));
+        }));
+
+        var fromUtc = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
+        var result = await CreateClient(http).TransactionsAsync("token", "0399063596", fromUtc, default);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(103956421L, result[0].ProviderTransactionId);
+        Assert.Equal("in", result[0].TransferType);
+        Assert.Equal(2000m, result[0].Amount);
+        Assert.Equal(new DateTime(2026, 12, 1, 4, 26, 0, DateTimeKind.Utc), result[0].TransactionTime);
+        Assert.Equal(103570026L, result[1].ProviderTransactionId);
+        Assert.Equal("out", result[1].TransferType);
+        Assert.Equal(6000m, result[1].Amount);
+    }
+
     private sealed class RecordingLogger : ILogger<SepayOAuthClient>
     {
         public List<string> Messages { get; } = [];
