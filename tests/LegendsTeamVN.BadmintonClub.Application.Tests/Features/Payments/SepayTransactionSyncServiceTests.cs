@@ -69,7 +69,7 @@ public sealed class SepayTransactionSyncServiceTests
 
         var oauthClient = Substitute.For<ISepayOAuthClient>();
         var txClient = Substitute.For<ISepayTransactionClient>();
-        txClient.TransactionsAsync("access-token", "0399063596", Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+        txClient.TransactionsAsync("access-token", "0399063596", Arg.Any<DateTime?>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
             .Returns([duplicateEvidence, missingEvidence1, missingEvidence2, outgoingEvidence]);
 
         var sender = Substitute.For<ISender>();
@@ -132,7 +132,7 @@ public sealed class SepayTransactionSyncServiceTests
 
         var oauthClient = Substitute.For<ISepayOAuthClient>();
         var txClient = Substitute.For<ISepayTransactionClient>();
-        txClient.TransactionsAsync("access-token", "0399063596", Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+        txClient.TransactionsAsync("access-token", "0399063596", Arg.Any<DateTime?>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
             .Returns<IReadOnlyList<PaymentReconciliationEvidence>>(_ => throw new SepaySetupException("AuthorizationRequired", "Thiếu quyền transaction:read", 503));
 
         using var provider = new ServiceCollection().BuildServiceProvider();

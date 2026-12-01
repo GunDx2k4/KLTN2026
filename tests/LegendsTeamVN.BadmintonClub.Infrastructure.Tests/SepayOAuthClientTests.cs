@@ -19,6 +19,25 @@ public sealed class SepayOAuthClientTests
     private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
 
     [Fact]
+    public async Task WebhookListingReadsDetailsBeforeCheckingBankAndSecret()
+    {
+        const string url = "https://api.example.test/webhook?connectionId=123";
+        using var http = new HttpClient(new Handler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/v1/webhooks")
+                return Task.FromResult(Json(new { data = new[] { new { id = 23, webhook_url = url } },
+                    meta = new { pagination = new { current_page = 1, last_page = 1 } } }));
+            Assert.Equal("/api/v1/webhooks/23", request.RequestUri.AbsolutePath);
+            return Task.FromResult(Json(new { data = new { id = 23, webhook_url = url, bank_mode = "multi",
+                bank_account_ids = new[] { 19 }, authen_type = "HMAC_SHA256", secret_key = "private-hmac",
+                active = true, event_type = "All" } }));
+        }));
+        var webhook = Assert.Single(await CreateClient(http).WebhooksAsync("token", url, default));
+        Assert.Equal(19, webhook.BankAccountId);
+        Assert.Equal("private-hmac", webhook.Secret);
+    }
+
+    [Fact]
     public async Task TokenExchangeUsesFixedProviderAndFormBodyAndDoesNotExposeSecretInRecords()
     {
         using var http = new HttpClient(new Handler(async request =>
@@ -176,18 +195,47 @@ public sealed class SepayOAuthClientTests
     {
         using var http = new HttpClient(new Handler(async request =>
         {
+            if (request.Method == HttpMethod.Get)
+            {
+                Assert.Equal("https://my.sepay.vn/api/v1/webhooks/23", request.RequestUri!.ToString());
+                return Json(new { status = "success", data = new { only_va = false, va_mode = "none" } });
+            }
             Assert.Equal("https://my.sepay.vn/api/v1/webhooks", request.RequestUri!.ToString());
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-            Assert.Equal(19, body.RootElement.GetProperty("bank_account_id").GetInt64());
-            Assert.Equal("single", body.RootElement.GetProperty("bank_mode").GetString());
+            Assert.Equal(19, body.RootElement.GetProperty("bank_account_ids")[0].GetInt64());
+            Assert.Equal("multi", body.RootElement.GetProperty("bank_mode").GetString());
+            Assert.Equal("All", body.RootElement.GetProperty("event_type").GetString());
+            Assert.Equal(1, body.RootElement.GetProperty("is_verify_payment").GetInt32());
             Assert.Equal("HMAC_SHA256", body.RootElement.GetProperty("authen_type").GetString());
             Assert.Equal("private-hmac", body.RootElement.GetProperty("secret_key").GetString());
             Assert.Equal(0, body.RootElement.GetProperty("skip_if_no_code").GetInt32());
+            Assert.Equal(0, body.RootElement.GetProperty("only_va").GetInt32());
             Assert.Equal("none", body.RootElement.GetProperty("va_mode").GetString());
             Assert.Equal("non_2xx_status_code", body.RootElement.GetProperty("retry_conditions")[0].GetString());
             return Json(new { status = "success", data = new { id = 23 } });
         }));
         Assert.Equal(23, await CreateClient(http).CreateWebhookAsync("token", 19, "https://api.example.test/webhook", "private-hmac", default));
+    }
+
+    [Fact]
+    public async Task UpdatingWebhookChecksTheSavedAccountFilter()
+    {
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            Assert.Equal("https://my.sepay.vn/api/v1/webhooks/23", request.RequestUri!.ToString());
+            if (request.Method == HttpMethod.Patch)
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                Assert.Equal(0, body.RootElement.GetProperty("only_va").GetInt32());
+                Assert.Equal("none", body.RootElement.GetProperty("va_mode").GetString());
+                return Json(new { status = "success", data = new { } });
+            }
+            return Json(new { status = "success", data = new { only_va = false, va_mode = "all" } });
+        }));
+
+        var error = await Assert.ThrowsAsync<SepaySetupException>(() =>
+            CreateClient(http).SetAllWebhookEventsAsync("token", 23, default));
+        Assert.Equal("WebhookFilterMismatch", error.Code);
     }
 
     [Theory]
@@ -234,7 +282,8 @@ public sealed class SepayOAuthClientTests
             Assert.Equal("my.sepay.vn", request.RequestUri!.Host);
             Assert.Equal("/api/v1/transactions", request.RequestUri.AbsolutePath);
             Assert.Contains("account_number=0399063596", request.RequestUri.Query);
-            Assert.Contains("transaction_date_min=2026-11-30%2007%3A00%3A00", request.RequestUri.Query);
+            Assert.Contains("bank_account_id=19", request.RequestUri.Query);
+            Assert.Contains("from_date=2026-11-30", request.RequestUri.Query);
             Assert.Contains("page=" + calls, request.RequestUri.Query);
 
             if (calls == 1)
@@ -270,7 +319,7 @@ public sealed class SepayOAuthClientTests
                     {
                         id = 103570026L,
                         gateway = "MBBank",
-                        transaction_date = "2026-11-29 21:27:00",
+                        transaction_date = "2026-11-30 21:27:00",
                         account_number = "0399063596",
                         sub_account = "",
                         amount_in = "0.00",
@@ -284,7 +333,7 @@ public sealed class SepayOAuthClientTests
         }));
 
         var fromUtc = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
-        var result = await CreateClient(http).TransactionsAsync("token", "0399063596", fromUtc, default);
+        var result = await CreateClient(http).TransactionsAsync("token", "0399063596", fromUtc, default, 19);
 
         Assert.Equal(2, result.Count);
         Assert.Equal(103956421L, result[0].ProviderTransactionId);

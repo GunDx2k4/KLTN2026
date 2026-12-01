@@ -103,20 +103,87 @@ public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogge
     public async Task<IReadOnlyList<SepayRemoteWebhook>> WebhooksAsync(string token, string url, CancellationToken ct)
     {
         var rows = await PagesAsync("/api/v1/webhooks?webhook_url=" + Uri.EscapeDataString(url), token, ct);
-        return rows.Where(x => Text(x, "webhook_url") == url).Select(x => new SepayRemoteWebhook(
-            Number(x, "id"), Text(x, "webhook_url"), Number(x, "bank_account_id"),
-            Text(x, "authen_type"), Text(x, "secret_key"), Active(x))).ToArray();
+        var result = new List<SepayRemoteWebhook>();
+        foreach (var row in rows.Where(x => Text(x, "webhook_url") == url))
+        {
+            var id = Number(row, "id");
+            var details = Property(await GetAsync("/api/v1/webhooks/" + id, token, ct), "data");
+            if (Number(details, "id") != id || Text(details, "webhook_url") != url)
+                throw InvalidResponse("WebhookDetailsMismatch", "data.id");
+            result.Add(new SepayRemoteWebhook(id, url, ResolveWebhookBank(details),
+                Text(details, "authen_type"), Text(details, "secret_key"), Active(details),
+                Text(details, "bank_mode"), Text(details, "event_type")));
+        }
+        return result;
+    }
+
+    private static long ResolveWebhookBank(JsonElement row)
+    {
+        if (Text(row, "bank_mode") == "all") return 0;
+        if (row.TryGetProperty("bank_account_ids", out var ids) && ids.ValueKind == JsonValueKind.Array)
+            return ids.GetArrayLength() == 1 && ids[0].TryGetInt64(out var id) ? id : 0;
+        return TryParseInt64(row, "bank_account_id") ?? 0;
     }
 
     public async Task<long> CreateWebhookAsync(string token, long bankId, string url, string secret, CancellationToken ct)
     {
         using var request = Authorized(HttpMethod.Post, "/api/v1/webhooks", token);
-        request.Content = JsonContent.Create(new { bank_mode = "single", bank_account_id = bankId, name = "BadmintonClub",
-            event_type = "In_only", authen_type = "HMAC_SHA256", webhook_url = url, secret_key = secret,
+        request.Content = JsonContent.Create(new { bank_mode = "multi", bank_account_ids = new[] { bankId },
+            name = "BadmintonClub",
+            event_type = "All", authen_type = "HMAC_SHA256", webhook_url = url, secret_key = secret,
             request_content_type = "Json", is_verify_payment = 1, skip_if_no_code = 0, active = 1,
             only_va = 0, va_mode = "none", retry_conditions = new[] { "non_2xx_status_code" } });
         var id = Number(Property(await SendAsync(request, ct), "data"), "id");
-        return id > 0 ? id : throw InvalidResponse("ValueOutOfRange", "data.id");
+        if (id <= 0) throw InvalidResponse("ValueOutOfRange", "data.id");
+        try
+        {
+            await VerifyWebhookAccountFilterAsync(token, id, ct);
+        }
+        catch (SepaySetupException)
+        {
+            try
+            {
+                await DeleteWebhookAsync(token, id, ct);
+            }
+            catch (SepaySetupException cleanupError)
+            {
+                logger.LogWarning("Không xóa được webhook SePay tạo dở. WebhookId={WebhookId}, ErrorCode={ErrorCode}, TraceId={TraceId}.",
+                    id, cleanupError.Code, Activity.Current?.TraceId.ToString());
+            }
+            throw;
+        }
+        return id;
+    }
+
+    public async Task SetAllWebhookEventsAsync(string token, long webhookId, CancellationToken ct, long? bankId = null)
+    {
+        using var request = Authorized(HttpMethod.Patch, "/api/v1/webhooks/" + webhookId, token);
+        request.Content = JsonContent.Create(new { event_type = "All", is_verify_payment = 1, skip_if_no_code = 0,
+            only_va = 0, va_mode = "all" });
+        await SendAsync(request, ct);
+        await VerifyWebhookAccountFilterAsync(token, webhookId, ct);
+    }
+
+    private async Task VerifyWebhookAccountFilterAsync(string token, long webhookId, CancellationToken ct)
+    {
+        var data = Property(await GetAsync("/api/v1/webhooks/" + webhookId, token, ct), "data");
+        var onlyVaEnabled = data.TryGetProperty("only_va", out var onlyVa) && (onlyVa.ValueKind switch
+        {
+            JsonValueKind.False => false,
+            JsonValueKind.True => true,
+            JsonValueKind.Number => !onlyVa.TryGetInt32(out var value) || value != 0,
+            JsonValueKind.String => !string.Equals(onlyVa.GetString()?.Trim(), "0", StringComparison.Ordinal),
+            _ => true
+        });
+        var vaMode = Text(data, "va_mode").Trim();
+        if (onlyVaEnabled || !string.Equals(vaMode, "all", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(vaMode, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogWarning("SePay không lưu bộ lọc webhook như yêu cầu. WebhookId={WebhookId}, OnlyVa={OnlyVa}, VaMode={VaMode}, TraceId={TraceId}.",
+                webhookId, onlyVa.ValueKind == JsonValueKind.String ? onlyVa.GetString() : onlyVa.ToString(), vaMode,
+                Activity.Current?.TraceId.ToString());
+            throw new SepaySetupException("WebhookFilterMismatch", "SePay chưa xác nhận cấu hình tài khoản chính. Vui lòng kiểm tra webhook trên SePay.", 409);
+        }
     }
 
     public async Task DeleteWebhookAsync(string token, long id, CancellationToken ct)
@@ -125,22 +192,23 @@ public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogge
         using var response = await SendRequestAsync(request, ct, allowNotFound: true);
     }
 
-    public async Task<IReadOnlyList<PaymentReconciliationEvidence>> TransactionsAsync(string token, string accountNumber, DateTime? fromUtc, CancellationToken ct)
+    public async Task<IReadOnlyList<PaymentReconciliationEvidence>> TransactionsAsync(string token, string accountNumber, DateTime? fromUtc, CancellationToken ct, long? providerBankId = null)
     {
         var query = "/api/v1/transactions?account_number=" + Uri.EscapeDataString(accountNumber);
+        if (providerBankId is long id) query += "&bank_account_id=" + id.ToString(CultureInfo.InvariantCulture);
         if (fromUtc.HasValue)
         {
             var vnTime = fromUtc.Value.Kind == DateTimeKind.Utc
                 ? fromUtc.Value.AddHours(7)
                 : fromUtc.Value.ToUniversalTime().AddHours(7);
-            query += "&transaction_date_min=" + Uri.EscapeDataString(vnTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            query += "&from_date=" + vnTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
         var rows = await PagesAsync(query, token, ct);
         var results = new List<PaymentReconciliationEvidence>(rows.Count);
         foreach (var row in rows)
         {
-            if (TryParseTransaction(row) is { } parsed)
+            if (TryParseTransaction(row) is { } parsed && (!fromUtc.HasValue || parsed.TransactionTime >= fromUtc.Value.ToUniversalTime()))
                 results.Add(parsed);
         }
         return results;
@@ -351,12 +419,41 @@ public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogge
         var status = response.StatusCode;
         var accepted = response.IsSuccessStatusCode || allowNotFound && status == HttpStatusCode.NotFound;
         logger.Log(accepted ? LogLevel.Debug : LogLevel.Warning,
-            "SePay HTTP {Method} {ProviderPath} trả {StatusCode} sau {ElapsedMs} ms. TraceId={TraceId}.",
+            "SePay HTTP {Method} {ProviderPath} trả {StatusCode} sau {ElapsedMs} ms. AuthScheme={AuthScheme}, HasBearerToken={HasBearerToken}, TraceId={TraceId}.",
             request.Method.Method, request.RequestUri!.AbsolutePath, (int)status,
-            Stopwatch.GetElapsedTime(start).TotalMilliseconds, Activity.Current?.TraceId.ToString());
+            Stopwatch.GetElapsedTime(start).TotalMilliseconds, request.Headers.Authorization?.Scheme,
+            !string.IsNullOrWhiteSpace(request.Headers.Authorization?.Parameter), Activity.Current?.TraceId.ToString());
         if (accepted) return response;
+        if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            var error = await ReadProviderAuthErrorAsync(response, ct);
+            logger.LogWarning("SePay xác thực request không thành công. Method={Method}, ProviderPath={ProviderPath}, Status={Status}, ErrorCode={ErrorCode}, Error={Error}, TraceId={TraceId}.",
+                request.Method.Method, request.RequestUri!.AbsolutePath, (int)status, error.Code, error.Message,
+                Activity.Current?.TraceId.ToString());
+        }
         response.Dispose();
         throw ProviderFailure(status);
+    }
+
+    private static async Task<(string? Code, string? Message)> ReadProviderAuthErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            var root = document.RootElement;
+            return (SafeErrorField(root, "error_code") ?? SafeErrorField(root, "error"), SafeErrorField(root, "message"));
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or OperationCanceledException)
+        {
+            return (null, "Provider response was not readable JSON");
+        }
+    }
+
+    private static string? SafeErrorField(JsonElement root, string field)
+    {
+        if (!root.TryGetProperty(field, out var value) || value.ValueKind != JsonValueKind.String) return null;
+        var text = value.GetString()?.Trim();
+        return text is { Length: > 0 and <= 160 } && !text.Contains("Bearer", StringComparison.OrdinalIgnoreCase) ? text : null;
     }
 
     private void LogTransportFailure(HttpRequestMessage request, string reason) =>

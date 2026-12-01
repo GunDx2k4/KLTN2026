@@ -1,4 +1,4 @@
-﻿using LegendsTeamVN.BadmintonClub.Domain.Repositories;
+using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.BadmintonClub.Persistence.Repositories;
 using LegendsTeamVN.BadmintonClub.Persistence.Seeders;
 using LegendsTeamVN.Core.Application.Data;
@@ -30,6 +30,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.ISessionShortageRepository, SessionShortageRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IReconciliationRepository, ReconciliationRepository>();
+        services.AddScoped<IClubBankOutflowRepository, ClubBankOutflowRepository>();
         services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.ILedgerReadRepository, LedgerReadRepository>();
         services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.ILedgerWriteRepository, LedgerWriteRepository>();
         services.AddScoped<ISepaySetupRepository, SepaySetupRepository>();

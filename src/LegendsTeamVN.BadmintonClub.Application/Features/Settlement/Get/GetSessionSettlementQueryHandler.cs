@@ -21,6 +21,12 @@ public sealed class GetSessionSettlementQueryHandler(ISessionRepository sessions
                       await sessions.CanViewFinanceAsync(session.GroupId, actor, ct);
         if (!canView)
             return Result.Failure<SessionSettlementResponse>(Error.Forbidden("Settlement.Forbidden", "Bạn không có quyền xem tài chính buổi chơi."));
-        return Result.Success(SessionSettlementMapper.Map(session));
+        var response = SessionSettlementMapper.Map(session);
+        var activeBanks = session.Group?.BankAccounts.Where(bank => bank.IsActive).ToArray();
+        var canConfirm = session.Group is { IsActive: true, IsDeleted: false } &&
+            session.PublishedPreviewId.HasValue && activeBanks is [{ BankBin: not null }] &&
+            await sessions.CanManageFinanceAsync(session.GroupId, actor, ct) &&
+            !await sessions.HasConnectedSepayAsync(activeBanks[0].Id, ct);
+        return Result.Success(response with { CanConfirmBankReceipt = canConfirm });
     }
 }

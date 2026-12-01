@@ -45,7 +45,8 @@ public sealed class LedgerWriteRepository(BadmintonDbContext db) : ILedgerWriteR
         {
             Inflow = db.GroupLedgers.Where(l => l.GroupId == g.Id && l.TransactionType == TransactionType.INFLOW).Sum(l => l.Amount),
             Outflow = db.GroupLedgers.Where(l => l.GroupId == g.Id && l.TransactionType == TransactionType.OUTFLOW).Sum(l => l.Amount),
-            Held = db.SessionAdvancePayments.Where(a => a.GroupId == g.Id && !a.IsDeleted).Sum(a => a.HeldAmount)
+            Held = db.SessionAdvancePayments.Where(a => a.GroupId == g.Id && !a.IsDeleted).Sum(a => a.HeldAmount) +
+                db.Set<ClubBankOutflow>().Where(a => a.GroupId == g.Id && a.LedgerId == null && a.CancelledAt == null).Sum(a => a.Amount)
         }).SingleAsync(ct);
         return new(totals.Inflow, totals.Outflow, totals.Held);
     }

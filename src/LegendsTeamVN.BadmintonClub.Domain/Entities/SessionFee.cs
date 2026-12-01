@@ -353,6 +353,31 @@ public class SessionFee : AggregateRoot<Guid>
         return decision;
     }
 
+    public LegendsTeamVN.Core.Utilities.Results.Result ConfirmBankReceipt(BadmintonSession session,
+        PaymentBankSnapshot bank, decimal amount, Guid actor, DateTime now)
+    {
+        var valid = ValidatePaymentRequest(Enums.PaymentMethod.BANK_TRANSFER);
+        if (valid.IsFailure) return valid;
+        if (session.Id != SessionId || session.IsDeleted || !session.PublishedPreviewId.HasValue ||
+            AdvancePending || !bank.IsValid || amount != Amount || actor == Guid.Empty ||
+            now.Kind != DateTimeKind.Utc || GetPaymentBankSnapshot() is { } prepared &&
+            (prepared.BankAccountId != bank.BankAccountId || prepared.BankBin != bank.BankBin ||
+             prepared.AccountNumber != bank.AccountNumber))
+            return PaymentFailure("InvalidBankReceipt", "Số tiền, tài khoản nhận hoặc khoản thu không khớp.");
+
+        QrBankAccountId = bank.BankAccountId;
+        QrBankBin = bank.BankBin;
+        QrBankName = bank.BankName;
+        QrAccountNumber = bank.AccountNumber;
+        QrAccountHolder = bank.AccountHolder;
+        PaymentStatus = Enums.PaymentStatus.PAID;
+        PaymentMethod = Enums.PaymentMethod.BANK_TRANSFER;
+        PaidAt = PaymentTimestamp(now);
+        RaiseDomainEvent(new Events.PaymentConfirmedDomainEvent(Id, SessionId, UserId, session.GroupId,
+            Enums.PaymentMethod.BANK_TRANSFER, null, actor, null, PaidAt.Value));
+        return valid;
+    }
+
     public bool ConfirmCashPayment(BadmintonSession session, Guid actor, DateTime now)
     {
         if (session.Id != SessionId || session.IsDeleted || IsDeleted || actor == Guid.Empty || now.Kind != DateTimeKind.Utc)

@@ -111,6 +111,7 @@ public sealed partial class PaymentReconciliationHttpTests(ITestOutputHelper out
             builder.Services.AddScoped(sp => f.Database.Open(sp.GetRequiredService<IPublisher>(), f.Metrics));
             builder.Services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<BadmintonDbContext>());
             builder.Services.AddScoped<IReconciliationRepository, ReconciliationRepository>();
+            builder.Services.AddScoped<IClubBankOutflowRepository, ClubBankOutflowRepository>();
             builder.Services.AddScoped<IPaymentRepository, PaymentRepository>();
             builder.Services.AddScoped<ISessionRepository, SessionRepository>();
             builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
@@ -128,6 +129,7 @@ public sealed partial class PaymentReconciliationHttpTests(ITestOutputHelper out
             credentials.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call => f.Credentials.GetValueOrDefault(call.Arg<Guid>()));
             builder.Services.AddSingleton(credentials);
             if (setup) f.AddSetupServices(builder.Services);
+            else builder.Services.AddSingleton(Substitute.For<ISepaySetupRepository>());
             builder.Services.AddSingleton<IWebhookEvidenceArchive, WebhookEvidenceArchive>();
             builder.Services.AddScoped<IReconciliationLock, RedisReconciliationLock>();
             f.app = builder.Build();
@@ -215,6 +217,33 @@ public sealed partial class PaymentReconciliationHttpTests(ITestOutputHelper out
             Client.Dispose(); await app.StopAsync(); await app.DisposeAsync(); redis.Dispose(); await Database.DisposeAsync();
             if (Directory.Exists(Flags.EvidenceArchiveDirectory)) Directory.Delete(Flags.EvidenceArchiveDirectory, recursive: true);
         }
+    }
+
+    [ReconciliationIntegrationFact]
+    public async Task ManualBankReceiptWithoutSepayRecordsOneBankPayment()
+    {
+        await using var f = await Fixture.Create();
+        var path = $"/api/v1/sessions/{f.Session}/settlement/members/{f.User}/bank-confirmation";
+        var request = new { amount = 50000 };
+
+        f.Login(f.User);
+        Assert.Equal(HttpStatusCode.Forbidden, (await f.Client.PostAsJsonAsync(path, request)).StatusCode);
+        f.Login(f.Manager);
+        Assert.False((await f.Client.PostAsJsonAsync(path, request with { amount = 49999 })).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await f.Client.PostAsJsonAsync(path, request)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await f.Client.PostAsJsonAsync(path, request)).StatusCode);
+
+        await using var db = f.Database.Open();
+        var fee = await db.SessionFees.SingleAsync(x => x.Id == f.Fee);
+        Assert.Equal(PaymentStatus.PAID, fee.PaymentStatus);
+        Assert.Equal(PaymentMethod.BANK_TRANSFER, fee.PaymentMethod);
+        var bankReceipt = await db.BankTransactions.SingleAsync();
+        Assert.Null(bankReceipt.ReferenceCode);
+        Assert.True(bankReceipt.IsManualReceipt);
+        Assert.Equal(bankReceipt.TransactionTime, bankReceipt.ReconciledAt);
+        Assert.Equal(f.Manager, bankReceipt.ReconciledBy);
+        Assert.Null(bankReceipt.ProviderTransactionId);
+        Assert.Equal(bankReceipt.Id, (await db.GroupLedgers.SingleAsync()).BankTransactionId);
     }
 
     [ReconciliationIntegrationFact]

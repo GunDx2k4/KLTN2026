@@ -363,6 +363,14 @@ public class SessionEndpoint : EndpointGroupBase
             .Produces<SessionSettlementResponse>()
             .RequireGroupPermission(GroupPermissions.Finance.FeeManage);
 
+        fr18Group.MapPost("{sessionId:guid}/settlement/members/{userId:guid}/bank-confirmation",
+                async (Guid sessionId, Guid userId, BankReceiptRequest receipt, ISender sender, CancellationToken ct) =>
+                    (await sender.Send(new ConfirmMemberBankReceiptCommand(sessionId, userId, receipt), ct))
+                        .Match(onSuccess: data => Results.Ok(data)))
+            .WithName("ConfirmMemberBankReceipt")
+            .Produces<SessionSettlementResponse>()
+            .RequireGroupPermission(GroupPermissions.Finance.FeeManage);
+
         fr18Group.MapPost("{sessionId:guid}/settlement/members/{userId:guid}/cash-request", RequestMemberSettlementCashPayment)
             .WithName("RequestMemberSettlementCashPayment")
             .WithSummary("Báo thanh toán tiền mặt cho buổi chơi (FR18-FR20)")

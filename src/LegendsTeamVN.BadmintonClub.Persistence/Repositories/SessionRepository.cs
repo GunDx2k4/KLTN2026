@@ -297,6 +297,9 @@ public class SessionRepository(BadmintonDbContext dbContext)
         }
     }
 
+    public Task<bool> HasConnectedSepayAsync(Guid bankId, CancellationToken ct) =>
+        DbContext.Set<ClubSepayConnection>().AnyAsync(x => x.BankAccountId == bankId && x.Status == "CONNECTED", ct);
+
     public Task<bool> CanManageFinanceAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default) =>
         DbContext.GroupMembers.AsNoTracking().AnyAsync(m =>
             m.GroupId == groupId && m.UserId == userId && m.Status == ClubMemberStatus.ACTIVE && !m.IsDeleted &&

@@ -83,9 +83,16 @@ public sealed class LedgerReadRepository(BadmintonDbContext db, TimeProvider clo
         var monthlyDebt = await db.MonthlyContributions.Where(m => m.GroupId == clubId && !m.IsDeleted &&
             m.Status == MonthlyContributionStatus.UNPAID).SumAsync(m => m.AmountDue, ct);
         var reserved = await db.SessionAdvancePayments.Where(a => a.GroupId == clubId && !a.IsDeleted).SumAsync(a => a.HeldAmount, ct);
-        var balance = new LedgerBalance(inflow, outflow, reserved);
+        var pendingExpenses = await db.Set<ClubBankOutflow>().Where(x => x.GroupId == clubId &&
+            x.LedgerId == null && x.CancelledAt == null).SumAsync(x => x.Amount, ct);
+        var pendingDebits = await (from tx in db.BankTransactions
+            join bank in db.GroupBankAccounts on tx.BankAccountId equals (Guid?)bank.Id
+            where bank.GroupId == clubId && !tx.IsDeleted && tx.TransferType == "out" &&
+                tx.ReconciliationStatus == ReconciliationStatus.MANUAL_CHECK
+            select tx.Id).CountAsync(ct);
+        var balance = new LedgerBalance(inflow, outflow, reserved + pendingExpenses);
         await snapshot.CommitAsync(ct);
-        return new(balance.AvailableBalance, periodIn, periodOut, sessionDebt, monthlyDebt, checked(sessionDebt + monthlyDebt), asOf, new(true, false, false), checked(inflow - outflow), reserved);
+        return new(balance.AvailableBalance, periodIn, periodOut, sessionDebt, monthlyDebt, checked(sessionDebt + monthlyDebt), asOf, new(true, false, false), checked(inflow - outflow), reserved, pendingExpenses, pendingDebits);
     }
 
     public async Task<LedgerPageResponse<LedgerTransactionResponse>> ListTransactionsAsync(Guid clubId, Guid userId, LedgerReadFilter filter, CancellationToken ct)
@@ -106,7 +113,8 @@ public sealed class LedgerReadRepository(BadmintonDbContext db, TimeProvider clo
                 l.FeeId != null ? db.SessionFees.Where(f => f.Id == l.FeeId && f.Session.GroupId == clubId).Select(f => (Guid?)f.UserId).FirstOrDefault() :
                     db.MonthlyContributions.Where(m => m.Id == l.MonthlyContributionId && m.GroupId == clubId).Select(m => (Guid?)m.UserId).FirstOrDefault(),
                 l.SessionId, l.FeeId, l.MonthlyContributionId, l.TransactionType.ToString(), l.Category.ToString(), l.Amount,
-                l.Description, l.CreatedAt, db.LedgerAttachments.Any(a => a.LedgerId == l.Id))).ToListAsync(ct);
+                l.Description, l.CreatedAt, db.LedgerAttachments.Any(a => a.LedgerId == l.Id),
+                l.TransactionType == TransactionType.OUTFLOW && l.BankTransactionId != null)).ToListAsync(ct);
         await snapshot.CommitAsync(ct);
         return new(rows, count, filter.Page, filter.PageSize);
     }
