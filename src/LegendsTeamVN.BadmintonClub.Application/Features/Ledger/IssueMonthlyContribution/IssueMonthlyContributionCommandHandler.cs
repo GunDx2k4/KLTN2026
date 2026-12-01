@@ -24,6 +24,10 @@ public sealed class IssueMonthlyContributionCommandHandler(ILedgerWriteRepositor
         var gender = await repository.GetGenderAsync(request.UserId, ct);
         if (member is null || rule is null || gender is null)
             return Result.Failure<LedgerWriteResponse>(Error.NotFound("Ledger.MonthlySourceNotFound", "Thiếu hội viên hoặc biểu phí hợp lệ trong nhóm."));
+        if (member.AwaitsFirstMonthlyCollection() &&
+            await repository.HasUnpaidContributionAsync(request.GroupId, request.UserId, ct))
+            return Result.Failure<LedgerWriteResponse>(Error.Conflict("MonthlyMembership.FirstContributionUnpaid",
+                "Cần xử lý nghĩa vụ hội viên tháng chưa thu trước khi lập kỳ mới."));
         var issued = MonthlyContribution.Issue(member, rule, gender.Value, request.ContributionMonth, access.Value, clock.GetUtcNow().UtcDateTime);
         if (issued.IsFailure) return Result.Failure<LedgerWriteResponse>(issued.Error);
         repository.Add(issued.Value);

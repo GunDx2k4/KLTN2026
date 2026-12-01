@@ -15,12 +15,14 @@ public sealed class UpdateMemberFeePlanCommandHandler(ILedgerWriteRepository rep
     {
         if (currentUser.UserId is not Guid actor)
             return Result.Failure<bool>(Error.Unauthorized("User.Unauthorized", "Vui lòng đăng nhập."));
-        if (!await authorization.HasPermissionAsync(actor, request.ClubId, GroupPermissions.Member.RoleManage, ct))
+        if (!await authorization.HasCurrentPermissionAsync(actor, request.ClubId, GroupPermissions.Member.RoleManage, ct))
             return Result.Failure<bool>(Error.Forbidden("Club.Forbidden", "Bạn không có quyền quản lý thành viên."));
-        if (request.MemberType is not ("MONTHLY" or "DAILY"))
-            return Result.Failure<bool>(Error.Validation("Club.InvalidMemberType", "Gói hội viên không hợp lệ."));
+        if (request.MemberType != "DAILY")
+            return Result.Failure<bool>(Error.Validation("Club.InvalidMemberType", "Hãy dùng luồng nâng hội viên tháng để đổi sang gói tháng."));
         if (!await repository.LockGroupAsync(request.ClubId, ct))
             return Result.Failure<bool>(Error.NotFound("Club.NotFound", "Không tìm thấy câu lạc bộ."));
+        if (!await authorization.HasCurrentPermissionAsync(actor, request.ClubId, GroupPermissions.Member.RoleManage, ct))
+            return Result.Failure<bool>(Error.Forbidden("Club.Forbidden", "Bạn không có quyền quản lý thành viên."));
         var member = await repository.LockMemberAsync(request.ClubId, request.UserId, ct);
         if (member is null || member.IsDeleted || member.Status != ClubMemberStatus.ACTIVE)
             return Result.Failure<bool>(Error.NotFound("ClubMember.NotFound", "Không tìm thấy thành viên đang hoạt động."));

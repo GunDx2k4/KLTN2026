@@ -12,7 +12,7 @@ namespace LegendsTeamVN.BadmintonClub.Application.Tests.Features.Clubs;
 public sealed class UpdateMemberFeePlanTests
 {
     [Fact]
-    public async Task ChangeToMonthlyRecordsStartWithoutGrantingPaidTime()
+    public async Task ChangeToMonthlyRequiresValidatedUpgrade()
     {
         var club = Guid.NewGuid();
         var user = Guid.NewGuid();
@@ -21,16 +21,15 @@ public sealed class UpdateMemberFeePlanTests
         var authorization = Substitute.For<IGroupAuthorizationService>();
         var currentUser = Substitute.For<ICurrentUserService>();
         currentUser.UserId.Returns(user);
-        authorization.HasPermissionAsync(user, club, GroupPermissions.Member.RoleManage, Arg.Any<CancellationToken>()).Returns(true);
-        repository.LockGroupAsync(club, Arg.Any<CancellationToken>()).Returns(true);
-        repository.LockMemberAsync(club, user, Arg.Any<CancellationToken>()).Returns(member);
+        authorization.HasCurrentPermissionAsync(user, club, GroupPermissions.Member.RoleManage, Arg.Any<CancellationToken>()).Returns(true);
 
         var result = await new UpdateMemberFeePlanCommandHandler(repository, authorization, currentUser)
             .Handle(new(club, user, "MONTHLY"), default);
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal("MONTHLY", member.MemberType);
-        Assert.NotNull(member.MonthlyMembershipSince);
+        Assert.True(result.IsFailure);
+        Assert.Equal("Club.InvalidMemberType", result.Error.Code);
+        Assert.Equal("DAILY", member.MemberType);
+        Assert.Null(member.MonthlyMembershipSince);
         Assert.Null(member.MonthlyExpiryDate);
     }
 
@@ -44,7 +43,7 @@ public sealed class UpdateMemberFeePlanTests
         var authorization = Substitute.For<IGroupAuthorizationService>();
         var currentUser = Substitute.For<ICurrentUserService>();
         currentUser.UserId.Returns(user);
-        authorization.HasPermissionAsync(user, club, GroupPermissions.Member.RoleManage, Arg.Any<CancellationToken>()).Returns(true);
+        authorization.HasCurrentPermissionAsync(user, club, GroupPermissions.Member.RoleManage, Arg.Any<CancellationToken>()).Returns(true);
         repository.LockGroupAsync(club, Arg.Any<CancellationToken>()).Returns(true);
         repository.LockMemberAsync(club, user, Arg.Any<CancellationToken>()).Returns(member);
         repository.HasUnpaidContributionAsync(club, user, Arg.Any<CancellationToken>()).Returns(true);

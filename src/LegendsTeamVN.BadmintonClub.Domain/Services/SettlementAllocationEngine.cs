@@ -46,7 +46,7 @@ public static class SettlementAllocationEngine
             return Fail("Settlement.InvalidAdjustment", "Điều chỉnh phải thuộc người có mặt, không trùng, có số tiền hợp lệ và lý do.");
         var missingExpiry = memberships.Where(m => m.GroupId == session.GroupId && userIds.Contains(m.UserId) &&
             !m.IsDeleted && m.Status == ClubMemberStatus.ACTIVE && m.MemberType == "MONTHLY" &&
-            !m.MonthlyExpiryDate.HasValue).Select(m => m.UserId).Distinct()
+            !m.MonthlyExpiryDate.HasValue && m.MonthlyUpgradeStatus != MonthlyUpgradeDecision.Approved).Select(m => m.UserId).Distinct()
             .OrderBy(id => id.ToString("N"), StringComparer.Ordinal).ToArray();
         if (missingExpiry.Length > 0)
             return Fail("Settlement.MonthlyExpiryRequired",
@@ -135,12 +135,15 @@ public static class SettlementAllocationEngine
         }
     }
 
-    private static Result<PriceType> ResolvePriceType(GroupMember? member, DateTime startTime)
+    public static Result<PriceType> ResolvePriceType(GroupMember? member, DateTime startTime)
     {
         if (member is null || member.MemberType == "GUEST") return Result.Success(PriceType.GUEST);
         if (member.MemberType == "DAILY") return Result.Success(PriceType.DAILY_MEMBER);
         if (member.MemberType != "MONTHLY")
             return Result.Failure<PriceType>(Error.Validation("Settlement.InvalidMembership", "Loại hội viên không hợp lệ."));
+        if (member.MonthlyUpgradeStatus == MonthlyUpgradeDecision.Approved &&
+            (!member.MonthlyExpiryDate.HasValue || member.MonthlyMembershipSince > startTime))
+            return Result.Success(PriceType.DAILY_MEMBER);
         if (!member.MonthlyExpiryDate.HasValue)
             return Result.Failure<PriceType>(Error.Validation("Settlement.MonthlyExpiryRequired", "Hội viên tháng chưa có ngày hết hạn được xác nhận."));
         var expiry = member.MonthlyExpiryDate.Value.Kind == DateTimeKind.Unspecified

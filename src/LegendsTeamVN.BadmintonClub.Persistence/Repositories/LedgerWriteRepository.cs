@@ -57,7 +57,7 @@ public sealed class LedgerWriteRepository(BadmintonDbContext db) : ILedgerWriteR
         Locked(() => db.MonthlyContributions.FromSqlInterpolated($"SELECT * FROM monthly_contribution WHERE id_monthly_contribution = {contributionId} AND id_group = {groupId} FOR UPDATE")
             .SingleOrDefaultAsync(ct));
     public Task<GroupMember?> LockMemberAsync(Guid groupId, Guid userId, CancellationToken ct) =>
-        Locked(() => db.GroupMembers.FromSqlInterpolated($"SELECT * FROM group_member WHERE id_group = {groupId} AND id_user = {userId} FOR UPDATE")
+        Locked(() => db.GroupMembers.FromSqlInterpolated($"""SELECT * FROM group_member WHERE id_group = {groupId} AND id_user = {userId} AND NOT "IsDeleted" FOR UPDATE""")
             .SingleOrDefaultAsync(ct));
     public Task<bool> HasUnpaidContributionAsync(Guid groupId, Guid userId, CancellationToken ct) =>
         db.MonthlyContributions.AnyAsync(m => m.GroupId == groupId && m.UserId == userId &&

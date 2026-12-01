@@ -14,6 +14,18 @@ public sealed class NotificationRepository : GenericRepository<BadmintonDbContex
 
     public NotificationRepository(BadmintonDbContext dbContext) : base(dbContext) => _dbContext = dbContext;
 
+    public async Task<(Guid GroupId, bool Owner)?> ResolveMonthlyMembershipGroupIdAsync(Guid upgradeId, Guid recipientId, CancellationToken ct)
+    {
+        var upgrade = await _dbContext.GroupMembers.AsNoTracking().Where(x => x.MonthlyUpgradeRequestId == upgradeId && !x.IsDeleted)
+            .Select(x => new { x.GroupId, GroupMemberId = x.Id, x.UserId }).SingleOrDefaultAsync(ct);
+        if (upgrade is null) return null;
+        var owner = upgrade.UserId == recipientId;
+        var active = await _dbContext.GroupMembers.AsNoTracking().AnyAsync(m => m.GroupId == upgrade.GroupId &&
+            m.UserId == recipientId && !m.IsDeleted && m.Status == ClubMemberStatus.ACTIVE &&
+            !m.User.IsDeleted && m.User.IsActive && !m.Group.IsDeleted && m.Group.IsActive &&
+            (!owner || m.Id == upgrade.GroupMemberId), ct);
+        return active ? (upgrade.GroupId, owner) : null;
+    }
     public async Task<Guid?> ResolveLedgerGroupIdAsync(Guid ledgerId, Guid recipientId, CancellationToken ct)
     {
         var groupId = await _dbContext.GroupLedgers.AsNoTracking()
@@ -52,3 +64,5 @@ public sealed class NotificationRepository : GenericRepository<BadmintonDbContex
         return canManageFees ? target.SessionId : null;
     }
 }
+
+

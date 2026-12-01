@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Domain.Repositories;
+﻿using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.BadmintonClub.Persistence.Repositories;
 using LegendsTeamVN.BadmintonClub.Persistence.Seeders;
 using LegendsTeamVN.Core.Application.Data;
@@ -18,6 +18,7 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.IReputationRepository, ReputationRepository>();
         services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.IReputationReadRepository, ReputationReadRepository>();
+        services.AddScoped<LegendsTeamVN.BadmintonClub.Application.Abstractions.IMonthlyMembershipRepository, MonthlyMembershipRepository>();
         services.AddScoped<IClubRepository, ClubRepository>();
         services.AddScoped<IClubMemberRepository, ClubMemberRepository>();
         services.AddScoped<IGroupRoleRepository, GroupRoleRepository>();
@@ -69,3 +70,4 @@ public static class ServiceCollectionExtensions
         return services;
     }
 }
+

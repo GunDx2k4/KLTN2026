@@ -146,6 +146,11 @@ public sealed class LedgerReadRepository(BadmintonDbContext db, TimeProvider clo
             .Select(m => new { Member = m, m.User.FullName, m.User.Gender }).ToListAsync(ct);
         var userIds = members.Select(m => m.Member.UserId).ToArray();
         var contributions = await db.MonthlyContributions.AsNoTracking().Where(m => m.GroupId == clubId && m.ContributionMonth == month && userIds.Contains(m.UserId)).ToDictionaryAsync(m => m.UserId, ct);
+        var awaitingUserIds = members.Where(x => x.Member.AwaitsFirstMonthlyCollection()).Select(x => x.Member.UserId).ToArray();
+        var unpaidFirstFeeUserIds = awaitingUserIds.Length == 0 ? new HashSet<Guid>() :
+            (await db.MonthlyContributions.AsNoTracking().Where(c => c.GroupId == clubId && !c.IsDeleted &&
+                c.Status == MonthlyContributionStatus.UNPAID && awaitingUserIds.Contains(c.UserId))
+                .Select(c => c.UserId).Distinct().ToListAsync(ct)).ToHashSet();
         var rule = await db.GroupFeeRules.AsNoTracking().Where(r => r.GroupId == clubId).OrderByDescending(r => r.AppliedAt).FirstOrDefaultAsync(ct);
         var rows = members.Select(m =>
         {
@@ -158,9 +163,11 @@ public sealed class LedgerReadRepository(BadmintonDbContext db, TimeProvider clo
             }
             var eligibility = MonthlyContribution.CheckEligibility(m.Member, month, now);
             var payable = amount.HasValue && amount > 0;
-            var canIssue = obligation is null && eligibility.IsSuccess && payable;
+            var blockedByFirstFee = obligation is null && unpaidFirstFeeUserIds.Contains(m.Member.UserId);
+            var canIssue = obligation is null && eligibility.IsSuccess && payable && !blockedByFirstFee;
             var canCollect = obligation is { IsDeleted: false, Status: MonthlyContributionStatus.UNPAID } && eligibility.IsSuccess;
-            var reason = obligation?.IsDeleted == true ? "Nghĩa vụ tháng cần được đối chiếu." : eligibility.IsFailure ? eligibility.Error.Message : !payable ? "Chưa có biểu phí tháng hợp lệ." :
+            var reason = obligation?.IsDeleted == true ? "Nghĩa vụ tháng cần được đối chiếu." : eligibility.IsFailure ? eligibility.Error.Message :
+                blockedByFirstFee ? "Cần xử lý nghĩa vụ hội viên tháng chưa thu trước khi lập kỳ mới." : !payable ? "Chưa có biểu phí tháng hợp lệ." :
                 obligation?.Status == MonthlyContributionStatus.PAID ? "Nghĩa vụ tháng đã được thanh toán." : null;
             return new MonthlyContributionCandidateResponse(m.Member.UserId, m.FullName, month, m.Member.MonthlyExpiryDate,
                 obligation?.Id, obligation?.Status.ToString() ?? "NOT_ISSUED", amount, canIssue, canCollect, reason);

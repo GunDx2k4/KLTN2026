@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Application.DTOs.Ledger.Requests;
+﻿using LegendsTeamVN.BadmintonClub.Application.DTOs.Ledger.Requests;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Persistence;
@@ -166,7 +166,7 @@ public sealed class LedgerReadFilterTests
 
     private static GroupLedger AddMonthlyReceipt(BadmintonDbContext db, Guid groupId, AppUser user, Guid actor, DateTime issuedAt)
     {
-        var member = CreateMonthlyMember(groupId, user.Id);
+        var member = CreateMonthlyMember(db, groupId, user.Id);
         var contribution = AddMonthlyDebt(db, groupId, user, actor, issuedAt);
         Assert.True(contribution.ConfirmCollection(member, contribution.AmountDue, actor, issuedAt.AddHours(1)).IsSuccess);
         var receipt = GroupLedger.CreateMonthlyReceipt(contribution, Guid.NewGuid()).Value;
@@ -176,7 +176,7 @@ public sealed class LedgerReadFilterTests
 
     private static MonthlyContribution AddMonthlyDebt(BadmintonDbContext db, Guid groupId, AppUser user, Guid actor, DateTime issuedAt)
     {
-        var contribution = MonthlyContribution.Issue(CreateMonthlyMember(groupId, user.Id),
+        var contribution = MonthlyContribution.Issue(CreateMonthlyMember(db, groupId, user.Id),
             new GroupFeeRule(groupId, monthlyFee: 300000m), user.Gender,
             MonthlyContribution.CurrentMonth(issuedAt), actor, issuedAt);
         Assert.True(contribution.IsSuccess, contribution.Error.Message);
@@ -184,9 +184,18 @@ public sealed class LedgerReadFilterTests
         return contribution.Value;
     }
 
-    private static GroupMember CreateMonthlyMember(Guid groupId, Guid userId)
+    private static GroupMember CreateMonthlyMember(BadmintonDbContext db, Guid groupId, Guid userId)
     {
-        var member = new GroupMember(groupId, userId, Guid.NewGuid());
+        var existing = db.GroupMembers.Local.FirstOrDefault(m => m.GroupId == groupId && m.UserId == userId);
+        if (existing is not null) return existing;
+        var role = db.GroupRoles.Local.FirstOrDefault(r => r.GroupId == groupId);
+        if (role is null)
+        {
+            role = new GroupRole(groupId, "Hội viên thử");
+            db.GroupRoles.Add(role);
+        }
+        var member = new GroupMember(groupId, userId, role.Id);
+        db.GroupMembers.Add(member);
         var joinedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         typeof(GroupMember).GetProperty(nameof(GroupMember.JoinedAt))!.SetValue(member, joinedAt);
         typeof(GroupMember).GetProperty(nameof(GroupMember.MonthlyMembershipSince))!.SetValue(member, joinedAt);
@@ -206,3 +215,4 @@ public sealed class LedgerReadFilterTests
 
     private static DateTime Utc(int month, int day) => new(2026, month, day, 0, 0, 0, DateTimeKind.Utc);
 }
+

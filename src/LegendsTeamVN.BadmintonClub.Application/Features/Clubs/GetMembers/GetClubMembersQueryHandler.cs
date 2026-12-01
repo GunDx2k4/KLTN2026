@@ -1,4 +1,5 @@
-using LegendsTeamVN.BadmintonClub.Application.DTOs.Clubs.Responses;
+﻿using LegendsTeamVN.BadmintonClub.Application.DTOs.Clubs.Responses;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.Core.Application.Messaging.CQRS;
@@ -11,7 +12,9 @@ namespace LegendsTeamVN.BadmintonClub.Application.Features.Clubs.GetMembers;
 public sealed class GetClubMembersQueryHandler(
     IClubRepository clubRepository,
     IClubMemberRepository clubMemberRepository,
-    IUserManagerService userManagerService) : IQueryHandler<GetClubMembersQuery, List<ClubMemberResponse>>
+    IUserManagerService userManagerService,
+    IBookingPriorityRepository priorities,
+    TimeProvider clock) : IQueryHandler<GetClubMembersQuery, List<ClubMemberResponse>>
 {
     public async Task<Result<List<ClubMemberResponse>>> Handle(GetClubMembersQuery request, CancellationToken cancellationToken)
     {
@@ -28,6 +31,7 @@ public sealed class GetClubMembersQueryHandler(
             .ToListAsync(cancellationToken);
 
         var userIds = members.Select(m => m.UserId).Distinct().ToList();
+        var ranks = await priorities.GetRanksAsync(request.ClubId, userIds, clock.GetUtcNow().UtcDateTime, cancellationToken);
         var users = await userManagerService.GetUsersQueryable()
             .Where(u => userIds.Contains(u.Id))
             .Select(u => new { u.Id, u.UserName, u.Email })
@@ -56,10 +60,12 @@ public sealed class GetClubMembersQueryHandler(
                 FullName: fullName,
                 AvatarUrl: avatarUrl,
                 MemberType: m.MemberType,
-                MonthlyExpiryDate: m.MonthlyExpiryDate
+                MonthlyExpiryDate: m.MonthlyExpiryDate,
+                HasActiveMonthlyBenefits: ranks.TryGetValue(m.UserId, out var rank) && rank == 0
             );
         }).ToList();
 
         return Result.Success(result);
     }
 }
+

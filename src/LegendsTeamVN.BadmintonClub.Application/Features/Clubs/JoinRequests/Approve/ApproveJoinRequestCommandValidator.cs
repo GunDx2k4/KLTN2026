@@ -13,7 +13,7 @@ public sealed class ApproveJoinRequestCommandValidator : AbstractValidator<Appro
             .NotEmpty().WithMessage("Mã yêu cầu gia nhập không được để trống.");
 
         RuleFor(x => x.MemberType)
-            .Must(value => string.IsNullOrWhiteSpace(value) || value is "MONTHLY" or "DAILY")
-            .WithMessage("Gói hội viên không hợp lệ.");
+            .Must(value => string.IsNullOrWhiteSpace(value) || value == "DAILY")
+            .WithMessage("Duyệt gia nhập chỉ tạo hội viên gói ngày. Hãy dùng luồng nâng hội viên tháng sau khi gia nhập.");
     }
 }

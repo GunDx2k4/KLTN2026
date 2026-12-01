@@ -1,3 +1,4 @@
+﻿using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
@@ -11,7 +12,8 @@ public sealed class ApproveJoinRequestCommandHandler(
     IClubRepository clubRepository,
     IClubMemberRepository clubMemberRepository,
     IJoinRequestRepository joinRequestRepository,
-    ICurrentUserService currentUserService) : ICommandHandler<ApproveJoinRequestCommand, Guid>
+    ICurrentUserService currentUserService,
+    ILedgerWriteRepository locks) : ICommandHandler<ApproveJoinRequestCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(ApproveJoinRequestCommand request, CancellationToken cancellationToken)
     {
@@ -21,6 +23,12 @@ public sealed class ApproveJoinRequestCommandHandler(
             return Result.Failure<Guid>(Error.Unauthorized("User.Unauthorized", "Vui lòng đăng nhập."));
         }
 
+        if (!string.IsNullOrWhiteSpace(request.MemberType) && request.MemberType != "DAILY")
+            return Result.Failure<Guid>(Error.Validation("JoinRequest.UpgradeSeparately",
+                "Duyệt gia nhập chỉ tạo hội viên gói ngày. Hãy dùng luồng nâng hội viên tháng sau khi gia nhập."));
+
+        if (!await locks.LockGroupAsync(request.ClubId, cancellationToken))
+            return Result.Failure<Guid>(Error.NotFound("Club.NotFound", "Không tìm thấy câu lạc bộ."));
         var joinRequest = await joinRequestRepository.FindSingleAsync(
             r => r.Id == request.RequestId && r.GroupId == request.ClubId,
             cancellationToken
@@ -48,7 +56,7 @@ public sealed class ApproveJoinRequestCommandHandler(
             : defaultRole?.Id ?? club.Roles.FirstOrDefault(r => !r.IsHostRole)?.Id ?? club.Roles.FirstOrDefault()?.Id ?? Guid.Empty;
 
         var existingMember = await clubMemberRepository.FindSingleAsync(
-            m => m.GroupId == request.ClubId && m.UserId == joinRequest.UserId,
+            m => m.GroupId == request.ClubId && m.UserId == joinRequest.UserId && !m.IsDeleted,
             cancellationToken
         );
 
@@ -64,7 +72,7 @@ public sealed class ApproveJoinRequestCommandHandler(
             groupId: request.ClubId,
             userId: joinRequest.UserId,
             roleId: targetRoleId,
-            memberType: string.IsNullOrWhiteSpace(request.MemberType) ? "DAILY" : request.MemberType,
+            memberType: "DAILY",
             monthlyExpiryDate: null,
             status: ClubMemberStatus.ACTIVE
         );
@@ -74,3 +82,5 @@ public sealed class ApproveJoinRequestCommandHandler(
         return Result.Success(newMember.Id);
     }
 }
+
+

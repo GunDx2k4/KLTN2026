@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+﻿using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.Core.Application.Messaging.CQRS;
@@ -12,7 +12,8 @@ public sealed class UpdateMemberRoleCommandHandler(
     IClubMemberRepository clubMemberRepository,
     IClubRepository clubRepository,
     ICurrentUserService currentUserService,
-    IGroupAuthorizationService groupAuthService) : ICommandHandler<UpdateMemberRoleCommand, bool>
+    IGroupAuthorizationService groupAuthService,
+    ILedgerWriteRepository locks) : ICommandHandler<UpdateMemberRoleCommand, bool>
 {
     public async Task<Result<bool>> Handle(UpdateMemberRoleCommand request, CancellationToken cancellationToken)
     {
@@ -22,9 +23,11 @@ public sealed class UpdateMemberRoleCommandHandler(
             return Result.Failure<bool>(Error.Unauthorized("User.Unauthorized", "Vui lòng đăng nhập."));
         }
 
+        if (!await locks.LockGroupAsync(request.ClubId, cancellationToken))
+            return Result.Failure<bool>(Error.NotFound("Club.NotFound", "Không tìm thấy câu lạc bộ."));
         // Caller must be Host/Admin in this club
         var callerMembership = await clubMemberRepository.FindSingleAsync(
-            m => m.GroupId == request.ClubId && m.UserId == currentUserId.Value,
+            m => m.GroupId == request.ClubId && m.UserId == currentUserId.Value && !m.IsDeleted,
             cancellationToken,
             m => m.RoleEntity
         );
@@ -37,7 +40,7 @@ public sealed class UpdateMemberRoleCommandHandler(
         }
 
         var targetMembership = await clubMemberRepository.FindSingleAsync(
-            m => m.GroupId == request.ClubId && m.UserId == request.TargetUserId,
+            m => m.GroupId == request.ClubId && m.UserId == request.TargetUserId && !m.IsDeleted,
             cancellationToken
         );
 
@@ -90,3 +93,4 @@ public sealed class UpdateMemberRoleCommandHandler(
         return Result.Success(true);
     }
 }
+

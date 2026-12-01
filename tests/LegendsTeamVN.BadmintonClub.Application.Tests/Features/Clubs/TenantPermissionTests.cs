@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LegendsTeamVN.BadmintonClub.Application.Tests.Common;
 using LegendsTeamVN.BadmintonClub.Domain.Constants;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
@@ -112,4 +112,37 @@ public class TenantPermissionTests
         canManageLedgerInGroupB.Should().BeFalse();
         canViewSessionsInGroupB.Should().BeTrue();
     }
+    [Fact]
+    public async Task CurrentPermissionIgnoresStaleCacheAndTracksRoleChanges()
+    {
+        using var db = TestDbContextFactory.Create();
+        var cache = Substitute.For<ICacheService>();
+        cache.GetAsync<List<string>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new List<string> { GroupPermissions.Member.RoleManage });
+        var service = new GroupAuthorizationService(db, cache, Substitute.For<ILogger<GroupAuthorizationService>>());
+        var group = new ClubGroup("Câu lạc bộ", isActive: true);
+        var user = new AppUser(Guid.NewGuid(), "Thành viên");
+        var role = new GroupRole(group.Id, "Thành viên");
+        var member = new GroupMember(group.Id, user.Id, role.Id, "DAILY");
+        var permission = new GroupPermission(GroupPermissions.Member.RoleManage, "Quản lý", ModuleGroup.MEMBER);
+        db.ClubGroups.Add(group);
+        db.AppUsers.Add(user);
+        db.GroupRoles.Add(role);
+        db.GroupMembers.Add(member);
+        db.GroupPermissions.Add(permission);
+        await db.SaveChangesAsync();
+        Assert.True(await service.HasPermissionAsync(user.Id, group.Id, GroupPermissions.Member.RoleManage));
+        Assert.False(await service.HasCurrentPermissionAsync(user.Id, group.Id, GroupPermissions.Member.RoleManage));
+        var grant = new RolePermission(role.Id, permission.Id);
+        db.RolePermissions.Add(grant);
+        await db.SaveChangesAsync();
+        Assert.True(await service.HasCurrentPermissionAsync(user.Id, group.Id, GroupPermissions.Member.RoleManage));
+        db.RolePermissions.Remove(grant);
+        await db.SaveChangesAsync();
+        Assert.False(await service.HasCurrentPermissionAsync(user.Id, group.Id, GroupPermissions.Member.RoleManage));
+        Assert.True(await service.HasPermissionAsync(user.Id, group.Id, GroupPermissions.Member.RoleManage));
+    }
 }
+
+
+

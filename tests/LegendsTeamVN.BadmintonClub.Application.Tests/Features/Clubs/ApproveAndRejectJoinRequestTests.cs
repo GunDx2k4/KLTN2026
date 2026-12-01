@@ -1,4 +1,5 @@
 ﻿using FluentAssertions;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.JoinRequests.Approve;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.JoinRequests.Reject;
 using LegendsTeamVN.BadmintonClub.Application.Tests.Common;
@@ -42,9 +43,11 @@ public class ApproveAndRejectJoinRequestTests
             clubRepo,
             memberRepo,
             joinRepo,
-            currentUserService);
+            currentUserService, AlwaysUnlocked());
 
-        var command = new ApproveJoinRequestCommand(club.Id, joinRequest.Id, RoleId: null, MemberType: "MONTHLY");
+        var command = new ApproveJoinRequestCommand(club.Id, joinRequest.Id, RoleId: null, MemberType: "DAILY");
+        var invalid = await handler.Handle(command with { MemberType = "MONTHLY" }, CancellationToken.None);
+        invalid.Error.Code.Should().Be("JoinRequest.UpgradeSeparately");
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -63,7 +66,7 @@ public class ApproveAndRejectJoinRequestTests
         newMember.Should().NotBeNull();
         newMember!.Status.Should().Be(ClubMemberStatus.ACTIVE);
         newMember.RoleId.Should().Be(defaultRole.Id);
-        newMember.MemberType.Should().Be("MONTHLY");
+        newMember.MemberType.Should().Be("DAILY");
     }
 
     [Fact]
@@ -130,9 +133,9 @@ public class ApproveAndRejectJoinRequestTests
             clubRepo,
             memberRepo,
             joinRepo,
-            currentUserService);
+            currentUserService, AlwaysUnlocked());
 
-        var command = new ApproveJoinRequestCommand(clubId, joinRequest.Id, RoleId: null, MemberType: "MONTHLY");
+        var command = new ApproveJoinRequestCommand(clubId, joinRequest.Id, RoleId: null, MemberType: "DAILY");
 
         // Act
         var result = await handler.Handle(command, CancellationToken.None);
@@ -141,4 +144,11 @@ public class ApproveAndRejectJoinRequestTests
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("JoinRequest.AlreadyProcessed");
     }
-}
+    private static ILedgerWriteRepository AlwaysUnlocked()
+    {
+        var locks = Substitute.For<ILedgerWriteRepository>();
+        locks.LockGroupAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+        return locks;
+    }}
+
+

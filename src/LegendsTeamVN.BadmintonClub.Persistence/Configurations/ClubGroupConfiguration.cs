@@ -8,6 +8,8 @@ public class ClubGroupConfiguration : IEntityTypeConfiguration<ClubGroup>
 {
     public void Configure(EntityTypeBuilder<ClubGroup> builder)
     {
+        builder.Property(g => g.MonthlyUpgradeMinimumReputation).HasColumnName("monthly_upgrade_minimum_reputation");
+        builder.Property(g => g.MonthlyUpgradeMinimumSessions).HasColumnName("monthly_upgrade_minimum_sessions");
         builder.ToTable("club_group");
 
         builder.HasKey(g => g.Id);

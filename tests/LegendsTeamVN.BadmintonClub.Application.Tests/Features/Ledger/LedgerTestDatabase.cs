@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Persistence;
+﻿using LegendsTeamVN.BadmintonClub.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -31,7 +31,7 @@ public sealed class LedgerIntegrationTheoryAttribute : TheoryAttribute
 internal sealed class LedgerTestDatabase : IAsyncDisposable
 {
     public const string Baseline = "20261105004125_HardenClubSepayConnectionLifecycle";
-    public const string Latest = "20261105065216_TrackMonthlyMembershipPeriod";
+    public const string Latest = "20261201022337_AdoptExistingMonthlyUpgradeRequests";
     private readonly string adminConnection;
     private readonly string databaseName = "uc19_test_" + Guid.NewGuid().ToString("N");
     private bool created;
@@ -89,3 +89,6 @@ internal sealed class LedgerTestDatabase : IAsyncDisposable
         created = false;
     }
 }
+
+
+
