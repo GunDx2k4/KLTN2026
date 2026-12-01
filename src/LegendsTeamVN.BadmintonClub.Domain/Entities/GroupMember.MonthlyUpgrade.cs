@@ -3,7 +3,12 @@ using LegendsTeamVN.Core.Utilities.Results;
 
 namespace LegendsTeamVN.BadmintonClub.Domain.Entities;
 
-public enum MonthlyUpgradeDecision { Pending = 1, Approved, Rejected }
+public enum MonthlyUpgradeDecision
+{
+    Pending = 1, Approved, Rejected,
+    DowngradePending, DowngradeApproved, DowngradeRejected,
+    DowngradePendingAfterUpgrade, DowngradeRejectedAfterUpgrade
+}
 
 public partial class GroupMember
 {
@@ -16,7 +21,33 @@ public partial class GroupMember
     public string? MonthlyUpgradeRejectionReason { get; private set; }
 
     public bool AwaitsFirstMonthlyCollection() =>
-        MemberType == "MONTHLY" && MonthlyUpgradeStatus == MonthlyUpgradeDecision.Approved && MonthlyExpiryDate is null;
+        MemberType == "MONTHLY" && HasApprovedMonthlyUpgrade() && MonthlyExpiryDate is null;
+
+    public bool HasApprovedMonthlyUpgrade() => MonthlyUpgradeStatus is MonthlyUpgradeDecision.Approved or
+        MonthlyUpgradeDecision.DowngradePendingAfterUpgrade or MonthlyUpgradeDecision.DowngradeRejectedAfterUpgrade;
+
+    public bool IsPendingDowngrade() => MonthlyUpgradeStatus is MonthlyUpgradeDecision.DowngradePending or
+        MonthlyUpgradeDecision.DowngradePendingAfterUpgrade;
+
+    public Result RequestMonthlyDowngrade(DateTime now)
+    {
+        if (IsDeleted || Status != ClubMemberStatus.ACTIVE || MemberType != "MONTHLY")
+            return InvalidDowngradeMember();
+        if (!IsPendingDowngrade()) StartMonthlyDowngrade(true, now);
+        return Result.Success();
+    }
+
+    public Result ApproveMonthlyDowngrade(Guid? requestId, Guid actor, DateTime now)
+    {
+        if (requestId.HasValue && (requestId != MonthlyUpgradeRequestId || !IsPendingDowngrade()))
+            return MonthlyUpgradeChanged();
+        if (IsDeleted || Status != ClubMemberStatus.ACTIVE || MemberType != "MONTHLY")
+            return InvalidDowngradeMember();
+        if (!IsPendingDowngrade()) StartMonthlyDowngrade(false, now);
+        UpdateMemberType("DAILY", null);
+        FinishMonthlyUpgrade(MonthlyUpgradeDecision.DowngradeApproved, actor, now);
+        return Result.Success();
+    }
 
     public Result RequestMonthlyUpgrade(DateTime now)
     {
@@ -43,14 +74,16 @@ public partial class GroupMember
         return Result.Success();
     }
 
-    public Result RejectMonthlyUpgrade(Guid requestId, Guid actor, string? reason, DateTime now)
+    public Result RejectMonthlyUpgrade(Guid requestId, Guid actor, string? reason, DateTime now, bool downgrade = false)
     {
-        if (!IsPendingMonthlyUpgrade(requestId))
+        if (downgrade ? requestId != MonthlyUpgradeRequestId || !IsPendingDowngrade() : !IsPendingMonthlyUpgrade(requestId))
             return MonthlyUpgradeChanged();
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 1000)
             return Result.Failure(Error.Validation("MonthlyMembership.ReasonRequired", "Nhập lý do từ chối tối đa 1000 ký tự."));
         MonthlyUpgradeRejectionReason = reason.Trim();
-        FinishMonthlyUpgrade(MonthlyUpgradeDecision.Rejected, actor, now);
+        var status = !downgrade ? MonthlyUpgradeDecision.Rejected : HasApprovedMonthlyUpgrade()
+            ? MonthlyUpgradeDecision.DowngradeRejectedAfterUpgrade : MonthlyUpgradeDecision.DowngradeRejected;
+        FinishMonthlyUpgrade(status, actor, now);
         return Result.Success();
     }
 
@@ -77,6 +110,13 @@ public partial class GroupMember
         MonthlyUpgradeStatus = MonthlyUpgradeDecision.Pending;
     }
 
+    private void StartMonthlyDowngrade(bool fromMember, DateTime now)
+    {
+        var fromUpgrade = HasApprovedMonthlyUpgrade();
+        StartMonthlyUpgrade(fromMember, now);
+        MonthlyUpgradeStatus = fromUpgrade ? MonthlyUpgradeDecision.DowngradePendingAfterUpgrade : MonthlyUpgradeDecision.DowngradePending;
+    }
+
     private void FinishMonthlyUpgrade(MonthlyUpgradeDecision status, Guid actor, DateTime now)
     {
         MonthlyUpgradeStatus = status;
@@ -86,6 +126,8 @@ public partial class GroupMember
 
     private static Result InvalidUpgradeMember() =>
         Result.Failure(Error.Conflict("MonthlyMembership.InvalidMember", "Thành viên không đủ tư cách đổi sang gói tháng."));
+    private static Result InvalidDowngradeMember() =>
+        Result.Failure(Error.Conflict("MonthlyMembership.InvalidMember", "Chỉ hội viên tháng đang hoạt động được hạ gói."));
     private static Result MonthlyUpgradeChanged() =>
-        Result.Failure(Error.Conflict("MonthlyMembership.RequestChanged", "Lượt nâng gói đã được xử lý hoặc thay thế."));
+        Result.Failure(Error.Conflict("MonthlyMembership.RequestChanged", "Lượt đổi gói đã được xử lý hoặc thay thế."));
 }

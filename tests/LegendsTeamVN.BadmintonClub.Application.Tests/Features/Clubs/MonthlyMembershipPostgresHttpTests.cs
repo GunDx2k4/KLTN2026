@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Application.DependencyInjection.Extensions;
 using LegendsTeamVN.BadmintonClub.Application.DependencyInjection.Options;
@@ -155,10 +156,18 @@ public sealed class MonthlyMembershipPostgresHttpTests
         Assert.Equal(HttpStatusCode.Forbidden,
             (await client.PutAsJsonAsync(v2 + "/policy", new MonthlyUpgradeThresholds(null, null))).StatusCode);
         var conditions = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + "/conditions"))!;
-        Assert.Contains("ReputationNotComputed", conditions.Blockers);
+        Assert.False(conditions.CanManagePlan);
+        Assert.Equal(100m, conditions.Reputation);
+        Assert.True(conditions.ReputationMet);
         Assert.Contains("AttendanceBelowMinimum", conditions.Blockers);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(v2 + "/requests", null)).StatusCode);
         Login(host);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(v2 + "/policy", new MonthlyUpgradeThresholds(90, null))).StatusCode);
+        var defaultScoreConditions = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + $"/conditions?userId={first}"))!;
+        Assert.Equal(100m, defaultScoreConditions.Reputation);
+        Assert.True(defaultScoreConditions.ReputationMet);
+        Assert.Null(defaultScoreConditions.AttendanceMet);
+        Assert.True(defaultScoreConditions.CanUpgrade);
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(v2 + "/policy", new MonthlyUpgradeThresholds(null, null))).StatusCode);
         Login(first);
         fault.Enabled = true;
@@ -189,7 +198,7 @@ public sealed class MonthlyMembershipPostgresHttpTests
             account.LockoutEnd = null;
             await identity.SaveChangesAsync();
         }
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(v2 + "/policy", new MonthlyUpgradeThresholds(80, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(v2 + "/policy", new MonthlyUpgradeThresholds(80, 1))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(v2 + $"/members/{first}/upgrade", approveV2)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(v2 + "/policy", new MonthlyUpgradeThresholds(null, null))).StatusCode);
         var reviewsV2 = await Task.WhenAll(
@@ -230,7 +239,33 @@ public sealed class MonthlyMembershipPostgresHttpTests
             var fixedFee = new GroupFeeRule(v2Group.Id, FeeMode.FIXED, dailyMemberFee: 50000m);
             Assert.Equal(50000m, upcoming.QuoteAdvance(fixedFee, promoted, (short)Gender.Male));
             Assert.False(await db.MonthlyContributions.AnyAsync(c => c.GroupId == v2Group.Id));
-            Assert.Equal(2, await db.Notifications.CountAsync(n => n.ReferenceId == requestIdV2));
+            var expected = new[]
+            {
+                (RequestId: requestIdV2, RecipientId: host, Reviewer: true, Title: "Có yêu cầu nâng hội viên tháng"),
+                (RequestId: requestIdV2, RecipientId: first, Reviewer: false, Title: "Đã nâng lên hội viên tháng"),
+                (RequestId: rejectedId, RecipientId: host, Reviewer: true, Title: "Có yêu cầu nâng hội viên tháng"),
+                (RequestId: rejectedId, RecipientId: second, Reviewer: false, Title: "Yêu cầu nâng hội viên tháng bị từ chối"),
+                (RequestId: newId, RecipientId: host, Reviewer: true, Title: "Có yêu cầu nâng hội viên tháng"),
+                (RequestId: newId, RecipientId: second, Reviewer: false, Title: "Đã nâng lên hội viên tháng")
+            };
+            var requestIds = expected.Select(item => (Guid?)item.RequestId).Distinct().ToArray();
+            var notices = await db.Notifications.Where(n => requestIds.Contains(n.ReferenceId)).ToListAsync();
+            var messages = await db.Set<OutboxMessage>().Where(m => m.Kind == MonthlyMembershipPush.Kind).ToListAsync();
+            var pushes = messages.Select(m => (m.DestinationId, Payload: JsonSerializer.Deserialize<MonthlyMembershipPush>(m.Payload)!))
+                .Where(m => m.Payload.GroupId == v2Group.Id).ToList();
+            Assert.Equal(expected.Length, notices.Count);
+            Assert.Equal(expected.Length, pushes.Count);
+            foreach (var item in expected)
+            {
+                var notice = Assert.Single(notices, n => n.ReferenceId == item.RequestId && n.UserId == item.RecipientId);
+                Assert.Equal("MonthlyMembershipUpgrade", notice.ReferenceType);
+                Assert.Equal(item.Title, notice.Title);
+                var push = Assert.Single(pushes, m => m.Payload.UpgradeId == item.RequestId && m.DestinationId == item.RecipientId);
+                Assert.Equal(item.RecipientId, push.Payload.RecipientId);
+                Assert.Equal(item.Reviewer, push.Payload.Reviewer);
+                Assert.Equal(item.Title, push.Payload.Title);
+                Assert.Equal(notice.Content, push.Payload.Content);
+            }
             var previous = await db.GroupMembers.SingleAsync(m => m.GroupId == v2Group.Id && m.UserId == second);
             var rejoined = new GroupMember(v2Group.Id, second, previous.RoleId, "DAILY");
             db.GroupMembers.Remove(previous);
@@ -242,7 +277,87 @@ public sealed class MonthlyMembershipPostgresHttpTests
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(v2 + $"/members/{second}/upgrade",
             new ClubEndpoint.MonthlyUpgradeAction(newId, true, null))).StatusCode);
 
+        var directAction = new ClubEndpoint.MonthlyUpgradeAction(null, true, null);
+        var direct = await client.PostAsJsonAsync(v2 + $"/members/{second}/upgrade", directAction);
+        Assert.True(direct.IsSuccessStatusCode, await direct.Content.ReadAsStringAsync());
+        var directId = await direct.Content.ReadFromJsonAsync<Guid>();
+        var directRetry = await client.PostAsJsonAsync(v2 + $"/members/{second}/upgrade", directAction);
+        Assert.True(directRetry.IsSuccessStatusCode, await directRetry.Content.ReadAsStringAsync());
+        Assert.Equal(directId, await directRetry.Content.ReadFromJsonAsync<Guid>());
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BadmintonDbContext>();
+            var directNotice = await db.Notifications.SingleAsync(n => n.ReferenceId == directId);
+            Assert.Equal(second, directNotice.UserId);
+            Assert.Equal("Đã nâng lên hội viên tháng", directNotice.Title);
+            var directMessages = await db.Set<OutboxMessage>().Where(m => m.Kind == MonthlyMembershipPush.Kind).ToListAsync();
+            var directPush = Assert.Single(directMessages.Select(m => JsonSerializer.Deserialize<MonthlyMembershipPush>(m.Payload)!),
+                m => m.UpgradeId == directId);
+            Assert.Equal(second, directPush.RecipientId);
+            Assert.False(directPush.Reviewer);
+        }
+
         var ledger = $"/api/v1/clubs/{v2Group.Id}/ledger/monthly-contributions";
+        var downgradeSubmit = v2 + "/requests?downgrade=true";
+        var secondPlan = v2 + $"/members/{second}/upgrade";
+        Login(second);
+        var monthlyDetails = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + "/conditions"))!;
+        Assert.True(monthlyDetails.IsMonthlyMember);
+        Assert.True(monthlyDetails.CanDowngrade);
+        Assert.Equal(300000m, monthlyDetails.MonthlyFee);
+        Assert.Null(monthlyDetails.CurrentMonthAmountDue);
+        Assert.False(monthlyDetails.MonthlyBenefitsActive);
+        var duplicateDowngrades = await Task.WhenAll(client.PostAsync(downgradeSubmit, null), client.PostAsync(downgradeSubmit, null));
+        foreach (var response in duplicateDowngrades) Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var downgradeId = await duplicateDowngrades[0].Content.ReadFromJsonAsync<Guid>();
+        Assert.Equal(downgradeId, await duplicateDowngrades[1].Content.ReadFromJsonAsync<Guid>());
+        var approveDowngrade = new ClubEndpoint.MonthlyUpgradeAction(downgradeId, true, null, Downgrade: true);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(secondPlan, approveDowngrade)).StatusCode);
+        Login(host);
+        var pendingDowngrade = Assert.Single((await client.GetFromJsonAsync<MonthlyUpgradeQueue>(v2 + "/requests"))!.Items);
+        Assert.Equal(downgradeId, pendingDowngrade.RequestId);
+        Assert.True(pendingDowngrade.IsDowngradeRequest);
+        Assert.Equal("Pending", pendingDowngrade.Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(secondPlan, approveDowngrade with { Downgrade = false })).StatusCode);
+        var rejectDowngrade = approveDowngrade with { Approve = false, Reason = "Xem lại vào cuối tháng." };
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(secondPlan, rejectDowngrade)).StatusCode);
+        var rejectedDowngrade = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + $"/requests/{downgradeId}"))!;
+        Assert.True(rejectedDowngrade.IsMonthlyMember);
+        Assert.True(rejectedDowngrade.IsDowngradeRequest);
+        Assert.Equal("Rejected", rejectedDowngrade.Status);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BadmintonDbContext>();
+            var member = await db.GroupMembers.SingleAsync(m => m.GroupId == v2Group.Id && m.UserId == second && !m.IsDeleted);
+            Assert.True(member.AwaitsFirstMonthlyCollection());
+            Assert.Equal(PriceType.DAILY_MEMBER, SettlementAllocationEngine.ResolvePriceType(member, clock.Now).Value);
+            var notices = await db.Notifications.Where(n => n.ReferenceId == downgradeId).ToListAsync();
+            Assert.Equal(2, notices.Count);
+            Assert.Contains(notices, n => n.UserId == host && n.Title == "Có yêu cầu hạ xuống gói theo buổi");
+            Assert.Contains(notices, n => n.UserId == second && n.Title == "Yêu cầu hạ xuống gói theo buổi bị từ chối");
+        }
+        Login(second);
+        var newDowngrade = await client.PostAsync(downgradeSubmit, null);
+        Assert.True(newDowngrade.IsSuccessStatusCode, await newDowngrade.Content.ReadAsStringAsync());
+        var newDowngradeId = await newDowngrade.Content.ReadFromJsonAsync<Guid>();
+        Login(host);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(secondPlan, approveDowngrade)).StatusCode);
+        var reviews = await Task.WhenAll(
+            client.PostAsJsonAsync(secondPlan, approveDowngrade with { RequestId = newDowngradeId }),
+            client.PostAsJsonAsync(secondPlan, approveDowngrade with { RequestId = newDowngradeId }));
+        foreach (var response in reviews) Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var approvedDowngrade = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + $"/requests/{newDowngradeId}"))!;
+        Assert.False(approvedDowngrade.IsMonthlyMember);
+        Assert.True(approvedDowngrade.IsDowngradeRequest);
+        Assert.Equal("Approved", approvedDowngrade.Status);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BadmintonDbContext>();
+            var notices = await db.Notifications.Where(n => n.ReferenceId == newDowngradeId).ToListAsync();
+            Assert.Equal(2, notices.Count);
+            Assert.Contains(notices, n => n.UserId == second && n.Title == "Đã chuyển xuống gói theo buổi");
+        }
+
         var currentMonth = MonthlyContribution.CurrentMonth(clock.Now);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(ledger, new { userId = first, contributionMonth = currentMonth })).StatusCode);
         var firstMonth = currentMonth.AddMonths(1);
@@ -251,6 +366,12 @@ public sealed class MonthlyMembershipPostgresHttpTests
         Assert.True(issue.IsSuccessStatusCode, await issue.Content.ReadAsStringAsync());
         var issueData = (await issue.Content.ReadFromJsonAsync<LedgerWriteResponse>())!;
         var firstFeePlan = $"/api/v1/clubs/{v2Group.Id}/members/{first}/fee-plan";
+        var firstConditionsPath = v2 + $"/conditions?userId={first}";
+        var firstDirectDowngrade = new ClubEndpoint.MonthlyUpgradeAction(null, true, null, Downgrade: true);
+        var unpaidDetails = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(firstConditionsPath))!;
+        Assert.Equal(300000m, unpaidDetails.CurrentMonthAmountDue);
+        Assert.False(unpaidDetails.CanDowngrade);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(v2 + $"/members/{first}/upgrade", firstDirectDowngrade)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync(firstFeePlan, new { memberType = "DAILY" })).StatusCode);
         await using (var scope = app.Services.CreateAsyncScope())
         {
@@ -264,6 +385,9 @@ public sealed class MonthlyMembershipPostgresHttpTests
         var collected = await client.PostAsJsonAsync(collectPath, collectInputs);
         Assert.True(collected.IsSuccessStatusCode, await collected.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(collectPath, collectInputs)).StatusCode);
+        var paidDetails = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(firstConditionsPath))!;
+        Assert.Equal(0m, paidDetails.CurrentMonthAmountDue);
+        Assert.True(paidDetails.MonthlyBenefitsActive);
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BadmintonDbContext>();
@@ -272,7 +396,31 @@ public sealed class MonthlyMembershipPostgresHttpTests
             Assert.True(BookingPriorityPolicy.IsVip(member, contribution, v2Group.Id, first, clock.Now));
             Assert.Equal(1, await db.GroupLedgers.CountAsync(x => x.MonthlyContributionId == contribution.Id));
         }
+        var directDown = await client.PostAsJsonAsync(v2 + $"/members/{first}/upgrade", firstDirectDowngrade);
+        Assert.True(directDown.IsSuccessStatusCode, await directDown.Content.ReadAsStringAsync());
+        var directDownId = await directDown.Content.ReadFromJsonAsync<Guid>();
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(firstFeePlan, new { memberType = "DAILY" })).StatusCode);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BadmintonDbContext>();
+            var member = await db.GroupMembers.SingleAsync(m => m.GroupId == v2Group.Id && m.UserId == first);
+            Assert.Equal("DAILY", member.MemberType);
+            Assert.Null(member.MonthlyExpiryDate);
+            Assert.Equal(directDownId, member.MonthlyUpgradeRequestId);
+            Assert.Equal(MonthlyContributionStatus.PAID, (await db.MonthlyContributions.SingleAsync(c => c.Id == issueData.MonthlyContributionId)).Status);
+            Assert.Equal(1, await db.Notifications.CountAsync(n => n.ReferenceId == directDownId));
+        }
+        var hostPlan = v2 + $"/members/{host}/upgrade";
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(hostPlan, new ClubEndpoint.MonthlyUpgradeAction(null, true, null))).StatusCode);
+        var hostMonthlyDetails = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + "/conditions"))!;
+        Assert.True(hostMonthlyDetails.IsMonthlyMember);
+        Assert.True(hostMonthlyDetails.CanManagePlan);
+        Assert.True(hostMonthlyDetails.CanDowngrade);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(hostPlan, firstDirectDowngrade)).StatusCode);
+        var hostDailyDetails = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + "/conditions"))!;
+        Assert.False(hostDailyDetails.IsMonthlyMember);
+        Assert.True(hostDailyDetails.IsDowngradeRequest);
+        Assert.Equal("Approved", hostDailyDetails.Status);
         if (Environment.GetEnvironmentVariable("MONTHLY_V2_FLUTTER_HANDOFF") is { Length: > 0 } handoff)
         {
             Assert.Equal("wave1test_v2", settings.Database);

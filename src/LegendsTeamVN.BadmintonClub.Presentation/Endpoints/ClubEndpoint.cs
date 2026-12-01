@@ -103,10 +103,10 @@ public class ClubEndpoint : EndpointGroupBase
             (await sender.Send(new ListPendingMonthlyUpgradesQuery(id, page ?? 1), ct)).Match(onSuccess: data => Results.Ok(data)));
         upgradesV2.MapGet("requests/{requestId:guid}", async (Guid id, Guid requestId, ISender sender, CancellationToken ct) =>
             (await sender.Send(new ReadMonthlyUpgradeConditionsQuery(id, null, requestId), ct)).Match(onSuccess: data => Results.Ok(data)));
-        upgradesV2.MapPost("requests", async (Guid id, ISender sender, CancellationToken ct) =>
-            (await sender.Send(new SubmitMonthlyUpgradeCommand(id), ct)).Match(onSuccess: data => Results.Ok(data)));
+        upgradesV2.MapPost("requests", async (Guid id, bool? downgrade, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new SubmitMonthlyUpgradeCommand(id, downgrade == true), ct)).Match(onSuccess: data => Results.Ok(data)));
         upgradesV2.MapPost("members/{userId:guid}/upgrade", async (Guid id, Guid userId, MonthlyUpgradeAction input, ISender sender, CancellationToken ct) =>
-            (await sender.Send(new ReviewMonthlyUpgradeCommand(id, userId, input.RequestId, input.Approve, input.Reason), ct))
+            (await sender.Send(new ReviewMonthlyUpgradeCommand(id, userId, input.RequestId, input.Approve, input.Reason, input.Downgrade), ct))
                 .Match(onSuccess: data => Results.Ok(data)));
         // --- GROUP ROLES MANAGEMENT (FR03) ---
         fr03Group.MapGet("permissions", GetAllClubPermissions)
@@ -197,7 +197,7 @@ public class ClubEndpoint : EndpointGroupBase
             .RequireGroupPermission(Domain.Constants.GroupPermissions.Finance.BankManage);
     }
 
-    public sealed record MonthlyUpgradeAction(Guid? RequestId, bool Approve, string? Reason);
+    public sealed record MonthlyUpgradeAction(Guid? RequestId, bool Approve, string? Reason, bool Downgrade = false);
 
     private static async Task<IResult> GetPaymentBankAccount(Guid clubId, ISender sender, CancellationToken ct)
     {

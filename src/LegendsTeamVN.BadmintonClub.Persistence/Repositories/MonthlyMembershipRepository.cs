@@ -13,6 +13,10 @@ public sealed class MonthlyMembershipRepository(BadmintonDbContext db, IGroupAut
     public Task<ClubGroup?> FindActiveClubAsync(Guid groupId, CancellationToken ct) =>
         db.ClubGroups.SingleOrDefaultAsync(g => g.Id == groupId && g.IsActive && !g.IsDeleted, ct);
 
+    public Task<GroupFeeRule?> FindCurrentFeeRuleAsync(Guid groupId, CancellationToken ct) =>
+        db.GroupFeeRules.AsNoTracking().Where(r => r.GroupId == groupId)
+            .OrderByDescending(r => r.AppliedAt).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+
     public Task<GroupMember?> FindUpgradeMemberAsync(Guid groupId, Guid userId, CancellationToken ct) =>
         db.GroupMembers.AsNoTracking().Include(m => m.User).SingleOrDefaultAsync(m =>
             m.GroupId == groupId && m.UserId == userId && !m.IsDeleted && m.Group.IsActive && !m.Group.IsDeleted, ct);
@@ -24,7 +28,9 @@ public sealed class MonthlyMembershipRepository(BadmintonDbContext db, IGroupAut
 
     public async Task<IReadOnlyList<GroupMember>> ListPendingUpgradeMembersAsync(Guid groupId, int skip, int take, CancellationToken ct) =>
         await db.GroupMembers.AsNoTracking().Include(m => m.User).Where(m => m.GroupId == groupId && !m.IsDeleted &&
-                m.MonthlyUpgradeStatus == MonthlyUpgradeDecision.Pending && m.Status == ClubMemberStatus.ACTIVE)
+                (m.MonthlyUpgradeStatus == MonthlyUpgradeDecision.Pending ||
+                 m.MonthlyUpgradeStatus == MonthlyUpgradeDecision.DowngradePending ||
+                 m.MonthlyUpgradeStatus == MonthlyUpgradeDecision.DowngradePendingAfterUpgrade) && m.Status == ClubMemberStatus.ACTIVE)
             .OrderBy(m => m.MonthlyUpgradeRequestedAt).ThenBy(m => m.Id).Skip(skip).Take(take).ToListAsync(ct);
 
     public Task<int> CountCompletedAttendanceAsync(Guid groupId, Guid userId, DateTime start, DateTime now, CancellationToken ct) =>

@@ -23,7 +23,7 @@ public sealed class UpdateMemberFeePlanTests
         currentUser.UserId.Returns(user);
         authorization.HasCurrentPermissionAsync(user, club, GroupPermissions.Member.RoleManage, Arg.Any<CancellationToken>()).Returns(true);
 
-        var result = await new UpdateMemberFeePlanCommandHandler(repository, authorization, currentUser)
+        var result = await new UpdateMemberFeePlanCommandHandler(repository, authorization, currentUser, TimeProvider.System)
             .Handle(new(club, user, "MONTHLY"), default);
 
         Assert.True(result.IsFailure);
@@ -48,7 +48,7 @@ public sealed class UpdateMemberFeePlanTests
         repository.LockMemberAsync(club, user, Arg.Any<CancellationToken>()).Returns(member);
         repository.HasUnpaidContributionAsync(club, user, Arg.Any<CancellationToken>()).Returns(true);
 
-        var result = await new UpdateMemberFeePlanCommandHandler(repository, authorization, currentUser)
+        var result = await new UpdateMemberFeePlanCommandHandler(repository, authorization, currentUser, TimeProvider.System)
             .Handle(new(club, user, "DAILY"), default);
 
         Assert.True(result.IsFailure);

@@ -5,6 +5,7 @@ namespace LegendsTeamVN.BadmintonClub.Application.Abstractions;
 public interface IMonthlyMembershipRepository
 {
     Task<ClubGroup?> FindActiveClubAsync(Guid groupId, CancellationToken ct);
+    Task<GroupFeeRule?> FindCurrentFeeRuleAsync(Guid groupId, CancellationToken ct);
     Task<GroupMember?> FindUpgradeMemberAsync(Guid groupId, Guid userId, CancellationToken ct);
     Task<GroupMember?> FindUpgradeRequestAsync(Guid groupId, Guid requestId, CancellationToken ct);
     Task<IReadOnlyList<GroupMember>> ListPendingUpgradeMembersAsync(Guid groupId, int skip, int take, CancellationToken ct);
