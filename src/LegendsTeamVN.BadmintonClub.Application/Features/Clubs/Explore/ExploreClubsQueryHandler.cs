@@ -82,11 +82,18 @@ public sealed class ExploreClubsQueryHandler(IClubRepository clubRepository)
 
         if (request.Latitude.HasValue && request.Longitude.HasValue)
         {
-            result = result.OrderBy(c => c.DistanceKm ?? double.MaxValue).ToList();
+            result = result
+                .OrderBy(c => c.DistanceKm ?? double.MaxValue)
+                .ThenByDescending(c => c.QualityScore)
+                .ThenBy(c => c.GroupName)
+                .ToList();
         }
         else
         {
-            result = result.OrderByDescending(c => c.QualityScore).ThenBy(c => c.GroupName).ToList();
+            result = result
+                .OrderByDescending(c => c.QualityScore)
+                .ThenBy(c => c.GroupName)
+                .ToList();
         }
 
         return Result.Success(result);

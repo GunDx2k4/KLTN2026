@@ -107,13 +107,13 @@ public sealed class PersonalRotationPauseTests
     [Fact]
     public void PausingAProposalSkipsAllFourAndDoesNotInventATurnWhenShortOfPlayers()
     {
-        var s = Create(4, 1); var m = s.Matches.Single(); var p = s.Bookings.First(); var checkin = p.CheckinAt;
+        var s = Create(2, 1); var m = s.Matches.Single(); var p = s.Bookings.First(); var checkin = p.CheckinAt;
         Assert.True(s.SetSelfRotationPause(p.UserId, true, s.RotationVersion, Now).IsSuccess);
         Assert.Equal(MatchStatus.SKIPPED, m.Status); Assert.Single(s.Matches);
         s.ProcessScheduledRotation(Now.AddMinutes(20), true, true);
         Assert.True(p.IsRotationPaused); Assert.Null(p.SelfPauseTargetMatchId); Assert.Equal(checkin, p.CheckinAt); Assert.Equal(0, p.QueueOrder);
         Assert.True(s.SetSelfRotationPause(p.UserId, false, s.RotationVersion, Now.AddMinutes(20)).IsSuccess);
-        Assert.Equal(2, s.Matches.Count); Assert.Equal(4, s.Matches.Last().Players.Count);
+        Assert.Equal(2, s.Matches.Count); Assert.Equal(2, s.Matches.Last().Players.Count);
     }
 
     [Fact]

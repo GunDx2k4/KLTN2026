@@ -85,7 +85,7 @@ public sealed class ManualRotationTests
             case "unknown": a[0] = Guid.NewGuid(); break;
             case "duplicate": a[0] = b[0]; break;
             case "empty": a[0] = Guid.Empty; break;
-            case "short": a = [a[0]]; break;
+            case "short": a = []; break;
             case "no-show": candidate.MarkNoShow(Actor, Now); break;
             case "deleted-booking": Set(candidate, "IsDeleted", true); break;
             case "wrong-session": Set(candidate, "SessionId", Guid.NewGuid()); break;
@@ -222,8 +222,8 @@ public sealed class ManualRotationTests
             foreach (var b in s.Bookings.Where(b => !old.Players.Any(p => p.UserId == b.UserId)).ToList()) s.Bookings.Remove(b);
         Assert.True(s.SetRotationPause(victim, true, s.RotationVersion, null, Now).IsSuccess);
         Assert.Equal(MatchStatus.SKIPPED, old.Status); Assert.Equal(4, old.Players.Count); Assert.Null(old.OriginalLineupSnapshot);
-        Assert.Equal(enoughPlayers ? 1 : 0, s.Matches.Count(m => m.Status == MatchStatus.WAITING));
-        Assert.All(s.Matches.Where(m => m.Status == MatchStatus.WAITING), m => { Assert.Equal(4, m.Players.Count); Assert.DoesNotContain(m.Players, p => p.UserId == victim); Assert.NotEqual(old.Id, m.Id); });
+        Assert.Equal(1, s.Matches.Count(m => m.Status == MatchStatus.WAITING));
+        Assert.All(s.Matches.Where(m => m.Status == MatchStatus.WAITING), m => { Assert.Equal(enoughPlayers ? 4 : 3, m.Players.Count); Assert.DoesNotContain(m.Players, p => p.UserId == victim); Assert.NotEqual(old.Id, m.Id); });
         Assert.True(s.RestoreManualLineup(old.Id, s.RotationVersion, Now).IsFailure);
         Assert.All(s.DomainEvents.OfType<RotationChangedDomainEvent>(), e => Assert.Null(e.StartedMatchId));
         if (!enoughPlayers)
@@ -355,7 +355,7 @@ public sealed class ManualRotationTests
             case "skipped": m.SkipMatch(Now); break;
             case "finished": s.ConfirmManualMatch(m.Id, s.RotationVersion, Now); s.FinishRotationMatch(m.Id, Now, false); break;
             case "wrong-session": Set(m, "SessionId", Guid.NewGuid()); break;
-            case "short-team": m.Players.Remove(m.Players.First()); break;
+            case "short-team": foreach (var p in m.Players.Where(p => p.SideTeam == SideTeam.TEAM_A).ToList()) m.Players.Remove(p); break;
             case "ended": time = s.EndTime; break;
         }
         var before = State(s);

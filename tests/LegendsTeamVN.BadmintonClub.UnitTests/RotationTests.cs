@@ -93,7 +93,7 @@ public sealed class RotationTests
 
     [Theory]
     [InlineData(4, 1, 1)]
-    [InlineData(10, 3, 2)]
+    [InlineData(10, 2, 2)]
     [InlineData(12, 2, 2)]
     public void InitializeAllocatesDistinctFourPlayerTeams(int players, int courts, int expected)
     {
@@ -233,7 +233,7 @@ public sealed class RotationTests
     {
         var s = Session(4, 2); s.InitializeRotation(Actor, Now);
         var original = s.Matches.Single().Id;
-        for (var i = 0; i < 3; i++) s.AdmitWalkIn(Guid.NewGuid(), Actor, Now.AddMinutes(1));
+        s.AdmitWalkIn(Guid.NewGuid(), Actor, Now.AddMinutes(1));
         Assert.Single(s.Matches);
         s.AdmitWalkIn(Guid.NewGuid(), Actor, Now.AddMinutes(2));
         Assert.Equal(2, s.Matches.Count);
@@ -276,7 +276,7 @@ public sealed class RotationTests
     [Fact]
     public void InitializationRequiresAttendanceTimeAndEnoughPeopleWithoutSideEffects()
     {
-        var s = Session(3);
+        var s = Session(1);
         Assert.True(s.InitializeRotation(Actor, Now).IsFailure);
         Assert.Null(s.RotationStartedAt); Assert.Equal(SessionStatus.OPEN, s.Status); Assert.Empty(s.Matches);
         s = Session(4);

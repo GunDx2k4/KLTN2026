@@ -82,18 +82,35 @@ public static class SettlementAllocationEngine
                     Message = $"{priceType.Error.Message} Người chơi: {userId}."
                 });
                 var actualShare = courtShares[index] + shuttleShares[index] + extraShares[index];
-                var monthlyCovered = priceType.Value == PriceType.MONTHLY_MEMBER
-                    ? (costs.MonthlyExemptCourtOnly ? courtShares[index] : actualShare)
-                    : 0m;
-                var baseAmount = priceType.Value == PriceType.MONTHLY_MEMBER
-                    ? (costs.MonthlyExemptCourtOnly ? (shuttleShares[index] + extraShares[index]) : 0m)
-                    : rule.FeeMode == FeeMode.DYNAMIC
-                        ? actualShare : priceType.Value == PriceType.GUEST ? rule.GuestFee : rule.DailyMemberFee;
+                var isMonthlyMember = priceType.Value == PriceType.MONTHLY_MEMBER;
+
+                decimal monthlyCovered;
+                decimal baseAmount;
+                if (rule.FeeMode == FeeMode.DYNAMIC)
+                {
+                    // Chia Thực Tế: chia đều chi phí thực tế cho mỗi người tham gia
+                    monthlyCovered = 0m;
+                    baseAmount = actualShare;
+                }
+                else
+                {
+                    // Định Mức Cố Định: chỉ hội viên đã đóng tiền tháng (còn hạn) mới được miễn tiền chơi
+                    if (isMonthlyMember)
+                    {
+                        monthlyCovered = costs.MonthlyExemptCourtOnly ? courtShares[index] : actualShare;
+                        baseAmount = costs.MonthlyExemptCourtOnly ? (shuttleShares[index] + extraShares[index]) : 0m;
+                    }
+                    else
+                    {
+                        monthlyCovered = 0m;
+                        baseAmount = priceType.Value == PriceType.GUEST ? rule.GuestFee : rule.DailyMemberFee;
+                    }
+                }
+
                 var configuredDiscount = user.Gender != (short)Gender.Female ? 0m : priceType.Value switch
                 {
-                    PriceType.DAILY_MEMBER => rule.FemaleDiscountDaily,
                     PriceType.GUEST => rule.FemaleDiscountGuest,
-                    _ => 0m
+                    _ => rule.FemaleDiscountDaily
                 };
                 var discount = decimal.Min(baseAmount, configuredDiscount);
                 var rawAmount = baseAmount - discount;

@@ -38,12 +38,27 @@ public sealed class SettlementAllocationTests
     }
 
     [Fact]
-    public void DynamicMonthlyAndFemaleDiscountMatchApprovedExample()
+    public void DynamicAllMembersSplitCostsAndFemaleDiscountApplies()
     {
         var f = new Fixture { Costs = new(3, 30000, 300000, 0) };
         var monthly = f.Add("MONTHLY", expiry: Now);
         var male = f.Add(); var female = f.Add(gender: (short)Gender.Female);
-        f.Rule = new(f.Session.GroupId, femaleDiscountDaily: 10000);
+        f.Rule = new(f.Session.GroupId, FeeMode.DYNAMIC, femaleDiscountDaily: 10000);
+        var r = f.Calculate().Value;
+        Assert.Equal(390000m, r.TotalCost); Assert.Equal(380000m, r.TotalReceivable);
+        Assert.Equal(0m, r.MonthlyFundCovered); Assert.Equal(-10000m, r.PolicyDelta);
+        Assert.Equal(130000m, r.Members.Single(m => m.UserId == monthly).FinalAmount);
+        Assert.Equal(130000m, r.Members.Single(m => m.UserId == male).FinalAmount);
+        Assert.Equal(120000m, r.Members.Single(m => m.UserId == female).FinalAmount);
+    }
+
+    [Fact]
+    public void FixedMonthlyMembersAreExemptFromSessionFee()
+    {
+        var f = new Fixture { Costs = new(3, 30000, 300000, 0) };
+        var monthly = f.Add("MONTHLY", expiry: Now);
+        var male = f.Add(); var female = f.Add(gender: (short)Gender.Female);
+        f.Rule = new(f.Session.GroupId, FeeMode.FIXED, dailyMemberFee: 130000, femaleDiscountDaily: 10000);
         var r = f.Calculate().Value;
         Assert.Equal(390000m, r.TotalCost); Assert.Equal(250000m, r.TotalReceivable);
         Assert.Equal(130000m, r.MonthlyFundCovered); Assert.Equal(-10000m, r.PolicyDelta);
@@ -86,6 +101,7 @@ public sealed class SettlementAllocationTests
     public void MonthlyExpiryUsesSessionStartWithoutChangingMembership(int seconds, PriceType expected, int amount)
     {
         var f = new Fixture(); f.Add("MONTHLY", expiry: f.Session.StartTime.AddSeconds(seconds));
+        f.Rule = new(f.Session.GroupId, FeeMode.FIXED, dailyMemberFee: 300000);
         var member = f.Members.Single(); var expiry = member.MonthlyExpiryDate;
         var line = f.Calculate().Value.Members.Single();
         Assert.Equal(expected, line.PriceType); Assert.Equal(amount, line.FinalAmount);
@@ -126,17 +142,30 @@ public sealed class SettlementAllocationTests
         Assert.Equal(400000m, r.TotalCost);
     }
 
-    [Theory]
-    [InlineData(FeeMode.DYNAMIC)]
-    [InlineData(FeeMode.FIXED)]
-    public void AllMonthlyRemainExemptIncludingOrdinaryExtraExpense(FeeMode mode)
+    [Fact]
+    public void FixedAllMonthlyRemainExemptIncludingOrdinaryExtraExpense()
     {
         var f = new Fixture { Costs = new(1, 30000, 300000, 30000) };
         f.Add("MONTHLY", (short)Gender.Female, Now); f.Add("MONTHLY", (short)Gender.Male, Now);
-        f.Rule = new(f.Session.GroupId, mode, femaleDiscountMonthly: 100000, femaleDiscountDaily: 999999);
+        f.Rule = new(f.Session.GroupId, FeeMode.FIXED, femaleDiscountMonthly: 100000, femaleDiscountDaily: 999999);
         var r = f.Calculate().Value;
         Assert.Equal(0m, r.TotalReceivable); Assert.Equal(360000m, r.MonthlyFundCovered);
         Assert.All(r.Members, l => { Assert.Equal(0m, l.DiscountApplied); Assert.Equal(0m, l.FinalAmount); });
+    }
+
+    [Fact]
+    public void DynamicMonthlyMembersSplitActualCosts()
+    {
+        var f = new Fixture { Costs = new(1, 30000, 300000, 30000) };
+        var female = f.Add("MONTHLY", (short)Gender.Female, Now);
+        var male = f.Add("MONTHLY", (short)Gender.Male, Now);
+        f.Rule = new(f.Session.GroupId, FeeMode.DYNAMIC, femaleDiscountDaily: 10000);
+        var r = f.Calculate().Value;
+        Assert.Equal(360000m, r.TotalCost);
+        Assert.Equal(0m, r.MonthlyFundCovered);
+        Assert.Equal(170000m, r.Members.Single(m => m.UserId == female).FinalAmount);
+        Assert.Equal(180000m, r.Members.Single(m => m.UserId == male).FinalAmount);
+        Assert.Equal(350000m, r.TotalReceivable);
     }
 
     [Fact]
@@ -177,7 +206,9 @@ public sealed class SettlementAllocationTests
     [Fact]
     public void MonthlySpecialExpenseUsesAuditedPositiveOverride()
     {
-        var f = new Fixture(); var user = f.Add("MONTHLY", expiry: Now);
+        var f = new Fixture();
+        f.Rule = new(f.Session.GroupId, FeeMode.FIXED);
+        var user = f.Add("MONTHLY", expiry: Now);
         f.Adjustments.Add(new(user, 50000, "Liên hoan")); Assert.True(f.Publish().IsSuccess);
         var fee = f.Session.Fees.Single();
         Assert.Equal(50000m, fee.Amount); Assert.Equal(PaymentStatus.UNPAID, fee.PaymentStatus);
@@ -469,12 +500,12 @@ public sealed class SettlementAllocationTests
     }
 
     [Fact]
-    public void DynamicMonthlyExemptCourtOnlyChargesShuttleToMonthlyMember()
+    public void FixedMonthlyExemptCourtOnlyChargesShuttleToMonthlyMember()
     {
         var f = new Fixture { Costs = new(3, 30000, 300000, 0, MonthlyExemptCourtOnly: true) };
         var monthly = f.Add("MONTHLY", expiry: Now);
         var male = f.Add(); var female = f.Add(gender: (short)Gender.Female);
-        f.Rule = new(f.Session.GroupId, femaleDiscountDaily: 10000);
+        f.Rule = new(f.Session.GroupId, FeeMode.FIXED, dailyMemberFee: 130000, femaleDiscountDaily: 10000);
         var r = f.Calculate().Value;
         Assert.Equal(390000m, r.TotalCost);
         Assert.Equal(100000m, r.MonthlyFundCovered);

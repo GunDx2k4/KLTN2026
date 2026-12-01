@@ -94,7 +94,7 @@ app.UseAuthorization();
 // Map all Minimal API endpoints automatically
 app.MapEndpoints();
 app.MapHub<LegendsTeamVN.BadmintonClub.Infrastructure.Realtime.SessionHub>("/hubs/sessions",
-    options => options.CloseOnAuthenticationExpiration = true)
+    options => options.CloseOnAuthenticationExpiration = false)
     .RequireCors(policy => policy.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials())
     .RequireAuthorization("SessionOperations");
 
