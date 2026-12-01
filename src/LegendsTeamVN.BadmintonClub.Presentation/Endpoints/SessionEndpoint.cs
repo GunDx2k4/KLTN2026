@@ -34,6 +34,7 @@ using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.GetMyBooking;
 using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.GetMyBookings;
 using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Vote;
 using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Confirm;
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Reject;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments.Cancel;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments.Create;
 using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments.Delete;
@@ -150,6 +151,11 @@ public class SessionEndpoint : EndpointGroupBase
         fr08fr10Group.MapPost("{sessionId:guid}/bookings/{bookingId:guid}/confirm", ConfirmBooking)
             .WithName("ConfirmBooking")
             .WithSummary("Host duyệt người chơi từ hàng đợi vào danh sách chính thức (FR09)")
+            .RequireGroupPermission(GroupPermissions.Operations.BookingManage);
+
+        fr08fr10Group.MapPost("{sessionId:guid}/bookings/{bookingId:guid}/reject", RejectBooking)
+            .WithName("RejectBooking")
+            .WithSummary("Host từ chối người chơi khỏi hàng đợi chờ duyệt (FR09)")
             .RequireGroupPermission(GroupPermissions.Operations.BookingManage);
 
         // =======================================================
@@ -492,6 +498,18 @@ public class SessionEndpoint : EndpointGroupBase
         var command = new ConfirmBookingCommand(sessionId, bookingId);
         var result = await sender.Send(command, cancellationToken);
         return result.Match(onSuccess: booking => Results.Ok(booking));
+    }
+
+    private static async Task<IResult> RejectBooking(
+        [FromRoute] Guid sessionId,
+        [FromRoute] Guid bookingId,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RejectBookingRequest? request,
+        ISender sender,
+        CancellationToken cancellationToken)
+    {
+        var command = new RejectBookingCommand(sessionId, bookingId, request?.Reason);
+        var result = await sender.Send(command, cancellationToken);
+        return result.Match(Results.NoContent);
     }
 
     // --- FR11 Handlers ---
