@@ -131,6 +131,65 @@ public class RecurringScheduleSessionGenerationTests
     }
 
     [Fact]
+    public async Task UpdateClubSchedules_WhenExistingSessionIsCompleted_ShouldNotCreateDuplicateSession()
+    {
+        using var dbContext = TestDbContextFactory.Create();
+        var clubRepo = new ClubRepository(dbContext);
+        var scheduleRepo = new ScheduleRepository(dbContext);
+        var sessionRepo = new SessionRepository(dbContext);
+
+        var fakeTime = new DateTimeOffset(2026, 10, 19, 3, 0, 0, TimeSpan.Zero);
+        var fakeClock = new FixedClock(fakeTime);
+
+        var club = new ClubGroup(
+            groupName: "CLB Test",
+            fixedVenueName: "Sân Test",
+            fixedAddress: "123 Lê Lợi"
+        );
+        dbContext.ClubGroups.Add(club);
+        await dbContext.SaveChangesAsync();
+
+        var handler = new UpdateClubSchedulesCommandHandler(clubRepo, scheduleRepo, sessionRepo, fakeClock);
+        var command = new UpdateClubSchedulesCommand(
+            club.Id,
+            new UpdateClubSchedulesRequest(
+                Schedules: new List<ClubScheduleItemRequest>
+                {
+                    new(DayOfWeek: (int)DayOfWeek.Tuesday, StartTime: "18:00", EndTime: "20:00")
+                }
+            )
+        );
+
+        var firstResult = await handler.Handle(command, CancellationToken.None);
+        await dbContext.SaveChangesAsync();
+        firstResult.IsSuccess.Should().BeTrue();
+
+        var firstSession = await dbContext.BadmintonSessions
+            .Where(s => s.GroupId == club.Id)
+            .OrderBy(s => s.StartTime)
+            .FirstAsync();
+        var targetStartTime = firstSession.StartTime;
+        var countBefore = await dbContext.BadmintonSessions.CountAsync(s => s.GroupId == club.Id);
+
+        firstSession.UpdateStatus(SessionStatus.LOCKED);
+        firstSession.UpdateStatus(SessionStatus.PLAYING);
+        firstSession.UpdateStatus(SessionStatus.CALCULATED);
+        firstSession.UpdateStatus(SessionStatus.COMPLETED);
+        await dbContext.SaveChangesAsync();
+
+        dbContext.ChangeTracker.Clear();
+        var repeatResult = await handler.Handle(command, CancellationToken.None);
+        await dbContext.SaveChangesAsync();
+
+        repeatResult.IsSuccess.Should().BeTrue();
+        var sessionsOnSameStart = await dbContext.BadmintonSessions
+            .CountAsync(s => s.GroupId == club.Id && s.StartTime == targetStartTime);
+        sessionsOnSameStart.Should().Be(1);
+        var countAfter = await dbContext.BadmintonSessions.CountAsync(s => s.GroupId == club.Id);
+        countAfter.Should().Be(countBefore);
+    }
+
+    [Fact]
     public async Task CreateClub_WithSchedules_ShouldGenerateInitialSessions()
     {
         // Arrange

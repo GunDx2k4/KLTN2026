@@ -20,6 +20,10 @@ public class ClubSepayConnection : Entity<Guid>
     public Guid? DisconnectedBy { get; private set; }
     public string Status { get; private set; } = "AUTHORIZED";
     public Guid Revision { get; private set; }
+    public DateTime? LastSyncedAt { get; private set; }
+    public string? LastSyncStatus { get; private set; }
+    public string? LastSyncError { get; private set; }
+    public int LastSyncedTransactionsCount { get; private set; }
     protected ClubSepayConnection() { }
 
     public static ClubSepayConnection Authorize(GroupBankAccount bank, long companyId, string protectedTokens,
@@ -82,6 +86,26 @@ public class ClubSepayConnection : Entity<Guid>
             throw new InvalidOperationException("Không thể ngắt kết nối này.");
         Status = "DISCONNECTING";
         DisconnectedBy = actor;
+        Revision = Guid.NewGuid();
+    }
+
+    public void RecordSyncSuccess(DateTime utcNow, int importedCount)
+    {
+        if (utcNow.Kind != DateTimeKind.Utc) throw new ArgumentException("Thời điểm đồng bộ phải là UTC.", nameof(utcNow));
+        LastSyncedAt = utcNow;
+        LastSyncStatus = "SYNCED";
+        LastSyncError = null;
+        LastSyncedTransactionsCount = Math.Max(0, importedCount);
+        Revision = Guid.NewGuid();
+    }
+
+    public void RecordSyncFailure(DateTime utcNow, string status, string? error)
+    {
+        if (utcNow.Kind != DateTimeKind.Utc) throw new ArgumentException("Thời điểm đồng bộ phải là UTC.", nameof(utcNow));
+        ArgumentException.ThrowIfNullOrWhiteSpace(status);
+        LastSyncedAt = utcNow;
+        LastSyncStatus = status.Length > 30 ? status[..30] : status;
+        LastSyncError = error is { Length: > 500 } ? error[..500] : error;
         Revision = Guid.NewGuid();
     }
 }

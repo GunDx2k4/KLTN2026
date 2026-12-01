@@ -31,9 +31,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Payments.SepaySetupService>();
         services.AddScoped<ISepaySetupService>(sp => sp.GetRequiredService<Payments.SepaySetupService>());
         services.AddScoped<ISepayWebhookCredentials>(sp => sp.GetRequiredService<Payments.SepaySetupService>());
-        services.AddHttpClient<ISepayOAuthClient, Payments.SepayOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(10))
+        services.AddHttpClient<Payments.SepayOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .RemoveAllLoggers();
+        services.AddTransient<ISepayOAuthClient>(sp => sp.GetRequiredService<Payments.SepayOAuthClient>());
+        services.AddTransient<ISepayTransactionClient>(sp => sp.GetRequiredService<Payments.SepayOAuthClient>());
+        services.AddScoped<ISepayTransactionSyncService, Payments.SepayTransactionSyncService>();
+        services.AddHostedService<Payments.SepayReconciliationPollingWorker>();
         services.AddScoped<ISepayWebhookVerifier, Payments.SepayWebhookVerifier>();
         services.AddSingleton<IWebhookEvidenceArchive, Payments.WebhookEvidenceArchive>();
         services.AddScoped<IReconciliationLock, Payments.RedisReconciliationLock>();

@@ -514,6 +514,59 @@ public sealed class SettlementAllocationTests
         Assert.Equal(120000m, r.Members.Single(m => m.UserId == female).FinalAmount);
         Assert.Equal(280000m, r.TotalReceivable);
     }
+
+    [Fact]
+    public void RepublishingRecalculatesAllMemberFeesPreservesPaymentStatusAndLocksAfterCompleted()
+    {
+        var f = new Fixture { Costs = new(0, 25000, 100000, 0) };
+        var paidMale = f.Add();
+        var unpaidFemale = f.Add(gender: (short)Gender.Female);
+        f.Rule = new(f.Session.GroupId, FeeMode.DYNAMIC, femaleDiscountDaily: 10000, roundRule: 1000);
+
+        Assert.True(f.Publish().IsSuccess);
+        var paidFee = f.Session.Fees.Single(x => x.UserId == paidMale);
+        var unpaidFee = f.Session.Fees.Single(x => x.UserId == unpaidFemale);
+        Assert.Equal(50000m, paidFee.Amount);
+        Assert.Equal(40000m, unpaidFee.Amount);
+
+        paidFee.MarkAsPaid(PaymentMethod.CASH, Actor);
+        Assert.Equal(PaymentStatus.PAID, paidFee.PaymentStatus);
+
+        f.Costs = new(4, 25000, 100000, 20000);
+        var republish = f.Session.PublishSettlement(f.Rule, f.Users, f.Members, f.Costs, f.Adjustments,
+            Guid.NewGuid(), new string('b', 64), Actor, Now.AddMinutes(5), confirmRemainingNoShows: true, allowRepublish: true);
+        Assert.True(republish.IsSuccess, republish.Error.Message);
+        Assert.Equal(220000m, f.Session.TotalCost);
+        Assert.Equal(4, f.Session.ShuttlecockUsed);
+        Assert.Equal(20000m, f.Session.ExtraExpense);
+        Assert.Equal(110000m, paidFee.Amount);
+        Assert.Equal(100000m, unpaidFee.Amount);
+        Assert.Equal(PaymentStatus.PAID, paidFee.PaymentStatus);
+        Assert.Equal(PaymentStatus.UNPAID, unpaidFee.PaymentStatus);
+        Assert.NotEqual(SessionStatus.COMPLETED, f.Session.Status);
+
+        f.Costs = new(6, 25000, 100000, 50000);
+        var republishAgain = f.Session.PublishSettlement(f.Rule, f.Users, f.Members, f.Costs, f.Adjustments,
+            Guid.NewGuid(), new string('c', 64), Actor, Now.AddMinutes(10), confirmRemainingNoShows: true, allowRepublish: true);
+        Assert.True(republishAgain.IsSuccess, republishAgain.Error.Message);
+        Assert.Equal(300000m, f.Session.TotalCost);
+        Assert.Equal(150000m, paidFee.Amount);
+        Assert.Equal(140000m, unpaidFee.Amount);
+        Assert.Equal(PaymentStatus.PAID, paidFee.PaymentStatus);
+        Assert.Equal(PaymentStatus.UNPAID, unpaidFee.PaymentStatus);
+
+        Assert.True(f.Session.ChangeOperationalStatus(SessionStatus.COMPLETED, true, Actor, Now.AddMinutes(15)).IsSuccess);
+        Assert.Equal(SessionStatus.COMPLETED, f.Session.Status);
+
+        f.Costs = new(10, 25000, 100000, 90000);
+        var afterComplete = f.Session.PublishSettlement(f.Rule, f.Users, f.Members, f.Costs, f.Adjustments,
+            Guid.NewGuid(), new string('d', 64), Actor, Now.AddMinutes(20), confirmRemainingNoShows: true, allowRepublish: true);
+        Assert.True(afterComplete.IsFailure);
+        Assert.Equal("Settlement.Closed", afterComplete.Error.Code);
+        Assert.Equal(300000m, f.Session.TotalCost);
+        Assert.Equal(150000m, paidFee.Amount);
+        Assert.Equal(140000m, unpaidFee.Amount);
+    }
 }
 
 internal static class SettlementTestData

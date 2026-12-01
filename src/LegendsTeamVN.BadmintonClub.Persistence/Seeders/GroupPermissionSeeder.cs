@@ -90,6 +90,9 @@ public class GroupPermissionSeeder(
         var targetCodes = roleName switch
         {
             "Host" => GroupPermissions.All.Select(p => p.Code).ToList(),
+            "Phó nhóm" => GroupPermissions.All
+                .Where(p => p.Code != GroupPermissions.Member.RoleManage)
+                .Select(p => p.Code).ToList(),
             "Thủ quỹ" => GroupPermissions.All
                 .Where(p => p.ModuleGroup == ModuleGroup.FINANCE ||
                             p.Code == GroupPermissions.Operations.BookingManage ||

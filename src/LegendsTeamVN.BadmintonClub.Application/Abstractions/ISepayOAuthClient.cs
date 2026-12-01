@@ -1,3 +1,5 @@
+using LegendsTeamVN.BadmintonClub.Domain.Services;
+
 namespace LegendsTeamVN.BadmintonClub.Application.Abstractions;
 
 public sealed record SepayTokens(string AccessToken, string RefreshToken, DateTime ExpiresAt)
@@ -19,4 +21,9 @@ public interface ISepayOAuthClient
     Task<IReadOnlyList<SepayRemoteWebhook>> WebhooksAsync(string accessToken, string url, CancellationToken ct);
     Task<long> CreateWebhookAsync(string accessToken, long bankId, string url, string secret, CancellationToken ct);
     Task DeleteWebhookAsync(string accessToken, long webhookId, CancellationToken ct);
+}
+
+public interface ISepayTransactionClient
+{
+    Task<IReadOnlyList<PaymentReconciliationEvidence>> TransactionsAsync(string accessToken, string accountNumber, DateTime? fromUtc, CancellationToken ct);
 }

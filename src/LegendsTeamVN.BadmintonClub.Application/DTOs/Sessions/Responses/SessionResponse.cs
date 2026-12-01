@@ -35,5 +35,6 @@ public sealed record SessionResponse(
     bool EarlyBookingEnabled = false,
     DateTime? PublicBookingOpenAt = null,
     DateTimeOffset? EarlyBookingStartedAt = null,
-    int? EarlyBookingMinutes = null
+    int? EarlyBookingMinutes = null,
+    DateTime? CompletedAt = null
 );

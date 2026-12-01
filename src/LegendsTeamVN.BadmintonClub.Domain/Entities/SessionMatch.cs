@@ -61,6 +61,32 @@ public class SessionMatch : AggregateRoot<Guid>
         return match;
     }
 
+    internal static SessionMatch ProposeManual(Guid sessionId, int courtNumber, int roundNumber,
+        IReadOnlyCollection<Guid> teamA, IReadOnlyCollection<Guid> teamB)
+    {
+        var totalDistinct = teamA.Concat(teamB).Distinct().Count();
+        if (!((teamA.Count == 2 && teamB.Count == 2) ||
+              (teamA.Count == 2 && teamB.Count == 1) ||
+              (teamA.Count == 1 && teamB.Count == 2) ||
+              (teamA.Count == 1 && teamB.Count == 1)) ||
+            totalDistinct != teamA.Count + teamB.Count)
+            throw new InvalidOperationException("A manual match requires a valid 1v1, 2v1, 1v2, or 2v2 distinct lineup.");
+        var match = new SessionMatch(sessionId, courtNumber, roundNumber, DateTime.UtcNow) { TimeStart = null };
+        foreach (var userId in teamA)
+        {
+            var player = MatchPlayer.Proposed(match.Id, userId, SideTeam.TEAM_A);
+            player.SetManualTeam(SideTeam.TEAM_A, true);
+            match.Players.Add(player);
+        }
+        foreach (var userId in teamB)
+        {
+            var player = MatchPlayer.Proposed(match.Id, userId, SideTeam.TEAM_B);
+            player.SetManualTeam(SideTeam.TEAM_B, true);
+            match.Players.Add(player);
+        }
+        return match;
+    }
+
     public void StartMatch() => StartMatch(DateTime.UtcNow);
 
     internal bool HasLineup(IReadOnlyCollection<Guid> teamA, IReadOnlyCollection<Guid> teamB) =>

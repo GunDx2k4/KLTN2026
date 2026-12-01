@@ -86,6 +86,8 @@ public class BadmintonSessionConfiguration : IEntityTypeConfiguration<BadmintonS
 
         builder.Property(s => s.AttendanceCompletedAt).HasColumnName("attendance_completed_at");
         builder.Property(s => s.AttendanceCompletedBy).HasColumnName("attendance_completed_by");
+        builder.Property(s => s.CompletedAt).HasColumnName("completed_at");
+        builder.Property(s => s.CompletedBy).HasColumnName("completed_by");
         builder.Property(s => s.RotationStartedAt).HasColumnName("rotation_started_at");
         builder.Property(s => s.RotationStartedBy).HasColumnName("rotation_started_by");
         builder.Property(s => s.RotationVersion).HasColumnName("rotation_version").HasDefaultValue(0L);

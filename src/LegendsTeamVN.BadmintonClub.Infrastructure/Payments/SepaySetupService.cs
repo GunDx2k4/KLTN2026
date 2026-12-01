@@ -21,7 +21,7 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
 {
     private readonly IDataProtector secrets = protection.CreateProtector("SePay.Secrets.v1");
     private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
-    private const string Scopes = "bank-account:read webhook:read webhook:write webhook:delete";
+    private const string Scopes = "bank-account:read webhook:read webhook:write webhook:delete transaction:read";
     private sealed record AuthorizationState(Guid GroupId, Guid Actor, Guid BankAccountId, Guid Revision,
         bool ReturnToMobileApp = false);
     private sealed record PendingAuthorization(AuthorizationState Authorization, long CompanyId, SepayTokens Tokens);
@@ -83,7 +83,8 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
         var app = await repository.GetApplicationAsync(ct);
         return (await repository.ListConnectionsAsync(groupId, ct)).Select(x => new SepayConnectionResponse(x.Id, x.BankAccountId,
             x.Status, x.CompanyId, x.Gateway, x.ConnectedAt, app?.Enabled == true,
-            operations.CurrentValue.Enabled && operations.CurrentValue.WritesEnabled)).ToArray();
+            operations.CurrentValue.Enabled && operations.CurrentValue.WritesEnabled,
+            x.LastSyncedAt, x.LastSyncStatus, x.LastSyncError, x.LastSyncedTransactionsCount)).ToArray();
     }
 
     public async Task<SepayCallbackResponse> CallbackAsync(string state, string? code, string? error, CancellationToken ct)
@@ -264,6 +265,8 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
             ? new(connection.CompanyId.ToString(CultureInfo.InvariantCulture), connection.Gateway, Unprotect(connection.ProtectedWebhookSecret), connection.Id) : null;
     }
 
+    internal Task<string> GetAccessTokenAsync(ClubSepayConnection connection, CancellationToken ct) => Access(connection, ct);
+
     private async Task<string> Access(ClubSepayConnection connection, CancellationToken ct)
     {
         if (connection.Status == "DISCONNECTED") throw Failure("Disconnected", "Kết nối đã ngắt.");
@@ -310,7 +313,8 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
         settings?.CallbackUrl ?? "", settings?.Enabled ?? false, settings?.Revision, operations.CurrentValue.Enabled && operations.CurrentValue.WritesEnabled);
     private SepayConnectionResponse Connection(GroupBankAccount? bank, ClubSepayConnection? connection, SepayApplicationSettings? app) =>
         new(connection?.Id, bank?.Id, bank is null ? "BANK_REQUIRED" : connection?.Status ?? "DISCONNECTED", connection?.CompanyId,
-            connection?.Gateway, connection?.ConnectedAt, app?.Enabled == true, operations.CurrentValue.Enabled && operations.CurrentValue.WritesEnabled);
+            connection?.Gateway, connection?.ConnectedAt, app?.Enabled == true, operations.CurrentValue.Enabled && operations.CurrentValue.WritesEnabled,
+            connection?.LastSyncedAt, connection?.LastSyncStatus, connection?.LastSyncError, connection?.LastSyncedTransactionsCount ?? 0);
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private string Protect(string value) => secrets.Protect(value);
     private string Unprotect(string value)

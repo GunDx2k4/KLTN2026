@@ -64,10 +64,14 @@ public sealed class UpdateClubSchedulesCommandHandler(
         var nowUtc = clock.GetUtcNow();
         var maxHorizonUtc = nowUtc.AddDays(60).UtcDateTime;
 
-        var futureOpenSessions = await sessionRepository.FindAll(
-            s => s.GroupId == command.ClubId && !s.IsDeleted && s.StartTime >= nowUtc.UtcDateTime && s.StartTime <= maxHorizonUtc && s.Status == SessionStatus.OPEN,
+        var futureSessions = await sessionRepository.FindAll(
+            s => s.GroupId == command.ClubId && !s.IsDeleted && s.StartTime >= nowUtc.UtcDateTime && s.StartTime <= maxHorizonUtc,
             s => s.Bookings
         ).AsTracking().ToListAsync(cancellationToken);
+
+        var futureOpenSessions = futureSessions
+            .Where(s => s.Status == SessionStatus.OPEN)
+            .ToList();
 
         var occurrences = RecurringScheduleEngine.CalculateOccurrences(newSchedules, nowUtc, daysAhead: 60);
         var validOccurrenceStartTimes = occurrences.Select(o => o.StartUtc).ToList();
@@ -108,8 +112,12 @@ public sealed class UpdateClubSchedulesCommandHandler(
             }
         }
 
-        // Tạo các buổi chơi mới cho các occurrence chưa có buổi chơi
-        var remainingStartTimes = futureOpenSessions.Select(s => s.StartTime).ToList();
+        // Tạo các buổi chơi mới cho các occurrence chưa có buổi chơi (tính cả các buổi đã khóa/đang chơi/hoàn thành)
+        var removedSet = sessionsToRemove.ToHashSet();
+        var remainingStartTimes = futureSessions
+            .Where(s => !removedSet.Contains(s))
+            .Select(s => s.StartTime)
+            .ToList();
         foreach (var (schedule, startUtc, endUtc) in occurrences)
         {
             if (!remainingStartTimes.Any(t => Math.Abs((t - startUtc).TotalMinutes) < 30))

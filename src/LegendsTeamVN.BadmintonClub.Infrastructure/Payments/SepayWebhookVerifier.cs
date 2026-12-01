@@ -43,14 +43,22 @@ public sealed class SepayWebhookVerifier(ISepayWebhookCredentials credentials, T
                 payload.SubAccount is { Length: > 100 } || payload.ReferenceCode is { Length: > 100 } || payload.Content is null ||
                 payload.TransferType is not ("in" or "out") || payload.TransferAmount <= 0 ||
                 payload.TransferAmount != decimal.Truncate(payload.TransferAmount) || payload.TransferAmount > 9999999999999999m ||
-                !DateTime.TryParseExact(payload.TransactionDate, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
-                    DateTimeStyles.None, out var local)) return Invalid();
-            var utc = new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeSpan.FromHours(7)).UtcDateTime;
+                TryParseSepayTimestamp(payload.TransactionDate) is not DateTime utc) return Invalid();
             return Result.Success(new VerifiedSepayWebhook(new PaymentReconciliationEvidence(payload.Id, payload.Gateway,
                 payload.AccountNumber, payload.SubAccount, payload.TransferType, payload.TransferAmount, utc,
                 payload.ReferenceCode, payload.Content), credential.Gateway, credential.CompanyId, credential.ConnectionId));
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or OverflowException) { return Invalid(); }
+    }
+
+    private static DateTime? TryParseSepayTimestamp(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (DateTime.TryParseExact(raw.Trim(), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeSpan.FromHours(7)).UtcDateTime;
+        if (DateTimeOffset.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var offset))
+            return offset.UtcDateTime;
+        return null;
     }
 
     private static Result<VerifiedSepayWebhook> Unauthorized() => Result.Failure<VerifiedSepayWebhook>(

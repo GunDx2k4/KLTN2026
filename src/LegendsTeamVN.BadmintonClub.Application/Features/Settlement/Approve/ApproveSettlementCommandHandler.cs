@@ -26,6 +26,8 @@ public sealed class ApproveSettlementCommandHandler(ISessionRepository sessions,
             return Fail(Error.NotFound("Session.NotFound", "Không tìm thấy buổi chơi."));
         if (!await sessions.CanManageFinanceAsync(session.GroupId, actor, ct))
             return Fail(Error.Forbidden("Settlement.Forbidden", "Bạn không có quyền quản lý tài chính nhóm."));
+        if (session.Status is Domain.Enums.SessionStatus.COMPLETED or Domain.Enums.SessionStatus.NOT_HELD)
+            return Fail(Error.Conflict("Settlement.Closed", "Buổi chơi đã kết thúc, không thể cập nhật chi phí hay số tiền đã chốt."));
         var costs = SessionSettlementMapper.Costs(request.Input);
         var adjustments = SessionSettlementMapper.Adjustments(request.Input);
         var validated = tokens.Validate(request.PreviewToken, actor, session.GroupId, session.Id,

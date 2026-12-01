@@ -253,20 +253,14 @@ public class SessionFee : AggregateRoot<Guid>
 
     internal void UpdateAllocation(SettlementMemberAllocation allocation, Guid actorId, DateTime now)
     {
-        if (allocation.FinalAmount != Amount)
+        var alreadyPaid = PaymentStatus == PaymentStatus.PAID;
+        if (!alreadyPaid && allocation.AmountDue != Amount)
         {
-            if (PaymentStatus == PaymentStatus.PAID && allocation.FinalAmount > Amount)
-            {
-                PaymentStatus = PaymentStatus.UNPAID;
-            }
-            if (PaymentStatus != PaymentStatus.PAID)
-            {
-                PaymentMethod = null;
-                PaymentRequestedAt = null;
-                TransferReportedAt = null;
-                PaidAt = null;
-                CashCollectedBy = null;
-            }
+            PaymentMethod = null;
+            PaymentRequestedAt = null;
+            TransferReportedAt = null;
+            PaidAt = null;
+            CashCollectedBy = null;
             PaymentRequestId = null;
             PaymentProgress = null;
             QrCodePayload = string.Empty;
@@ -278,7 +272,9 @@ public class SessionFee : AggregateRoot<Guid>
             QrCreatedAt = null;
         }
 
-        Amount = allocation.FinalAmount;
+        Amount = allocation.AmountDue;
+        AdvanceApplied = allocation.AdvanceApplied;
+        AdvancePending = allocation.AdvancePending;
         DiscountApplied = allocation.DiscountApplied;
         PriceType = allocation.PriceType;
         Gender = allocation.Gender;
@@ -299,13 +295,21 @@ public class SessionFee : AggregateRoot<Guid>
         PublishedBy = actorId;
         PublishedAt = now;
 
-        if (allocation.FinalAmount == 0)
+        if (!alreadyPaid)
         {
-            PaymentStatus = PaymentStatus.EXEMPT;
-        }
-        else if (PaymentStatus == PaymentStatus.EXEMPT)
-        {
-            PaymentStatus = PaymentStatus.UNPAID;
+            if (allocation.AmountDue == 0 && allocation.AdvanceApplied > 0)
+            {
+                PaymentStatus = PaymentStatus.PAID;
+                PaidAt ??= now;
+            }
+            else if (allocation.AmountDue == 0)
+            {
+                PaymentStatus = PaymentStatus.EXEMPT;
+            }
+            else if (PaymentStatus == PaymentStatus.EXEMPT)
+            {
+                PaymentStatus = PaymentStatus.UNPAID;
+            }
         }
     }
 

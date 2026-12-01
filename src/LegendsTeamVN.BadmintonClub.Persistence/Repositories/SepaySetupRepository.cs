@@ -41,6 +41,9 @@ public sealed class SepaySetupRepository(BadmintonDbContext db, AppIdentityDbCon
     public async Task<IReadOnlyList<ClubSepayConnection>> ListConnectionsAsync(Guid groupId, CancellationToken ct) =>
         await db.Set<ClubSepayConnection>().AsNoTracking().Where(x => x.GroupId == groupId && x.Status != "DISCONNECTED")
             .OrderByDescending(x => x.AuthorizedAt).ToListAsync(ct);
+    public async Task<IReadOnlyList<ClubSepayConnection>> ListConnectedAsync(CancellationToken ct) =>
+        await db.Set<ClubSepayConnection>().Where(x => x.Status == "CONNECTED")
+            .OrderBy(x => x.LastSyncedAt ?? DateTime.MinValue).ToListAsync(ct);
     public Task<bool> HasConnectionsAsync(CancellationToken ct) =>
         db.Set<ClubSepayConnection>().AnyAsync(x => x.Status != "DISCONNECTED", ct);
     public Task<bool> IsProviderBankInUseAsync(long companyId, long providerBankId, Guid connectionId, CancellationToken ct) =>
