@@ -1,4 +1,5 @@
-using LegendsTeamVN.BadmintonClub.Application.DTOs.Clubs.Responses;
+﻿using LegendsTeamVN.BadmintonClub.Application.DTOs.Clubs.Responses;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Utilities.Results;
@@ -6,11 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Clubs.FeeRule.Update;
 
-public sealed class UpdateClubFeeRuleCommandHandler(IClubRepository clubRepository) : ICommandHandler<UpdateClubFeeRuleCommand, ClubFeeRuleResponse>
+public sealed class UpdateClubFeeRuleCommandHandler(IClubRepository clubRepository, ILedgerWriteRepository locks) : ICommandHandler<UpdateClubFeeRuleCommand, ClubFeeRuleResponse>
 {
     public async Task<Result<ClubFeeRuleResponse>> Handle(UpdateClubFeeRuleCommand command, CancellationToken cancellationToken)
     {
-        var club = await clubRepository.FindAll(c => c.Id == command.ClubId)
+        if (!await locks.LockGroupAsync(command.ClubId, cancellationToken))
+            return Result.Failure<ClubFeeRuleResponse>(Error.NotFound("Club.NotFound", "Không tìm thấy câu lạc bộ."));        var club = await clubRepository.FindAll(c => c.Id == command.ClubId)
             .Include(c => c.FeeRules)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -46,3 +48,4 @@ public sealed class UpdateClubFeeRuleCommandHandler(IClubRepository clubReposito
             rule.AppliedAt));
     }
 }
+

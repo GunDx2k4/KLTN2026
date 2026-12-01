@@ -9,6 +9,15 @@ public class GroupMemberConfiguration : IEntityTypeConfiguration<GroupMember>
     public void Configure(EntityTypeBuilder<GroupMember> builder)
     {
         builder.ToTable("group_member");
+        builder.Property(m => m.MonthlyUpgradeRequestId).HasColumnName("monthly_upgrade_request_id");
+        builder.Property(m => m.MonthlyUpgradeStatus).HasColumnName("monthly_upgrade_status");
+        builder.Property(m => m.MonthlyUpgradeRequestedByMember).HasColumnName("monthly_upgrade_requested_by_member");
+        builder.Property(m => m.MonthlyUpgradeRequestedAt).HasColumnName("monthly_upgrade_requested_at");
+        builder.Property(m => m.MonthlyUpgradeDecidedAt).HasColumnName("monthly_upgrade_decided_at");
+        builder.Property(m => m.MonthlyUpgradeDecidedBy).HasColumnName("monthly_upgrade_decided_by");
+        builder.Property(m => m.MonthlyUpgradeRejectionReason).HasColumnName("monthly_upgrade_rejection_reason").HasMaxLength(1000);
+        builder.HasIndex(m => new { m.GroupId, m.MonthlyUpgradeStatus, m.MonthlyUpgradeRequestedAt, m.Id })
+            .HasFilter("monthly_upgrade_status = 1 AND NOT \"IsDeleted\"");
 
         builder.HasKey(m => m.Id);
         builder.Property(m => m.Id)
@@ -51,7 +60,8 @@ public class GroupMemberConfiguration : IEntityTypeConfiguration<GroupMember>
         builder.Ignore(m => m.Nickname);
 
         builder.HasIndex(m => new { m.GroupId, m.UserId })
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("NOT \"IsDeleted\"");
 
         builder.HasOne(m => m.Group)
             .WithMany(g => g.Members)
@@ -69,3 +79,4 @@ public class GroupMemberConfiguration : IEntityTypeConfiguration<GroupMember>
             .OnDelete(DeleteBehavior.Restrict);
     }
 }
+

@@ -20,6 +20,7 @@ using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.Schedules.Update;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.UpdateInfo;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.UpdateMemberRole;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.UpdateMemberFeePlan;
+using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.MonthlyMembership;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.FeeRule.Get;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.FeeRule.Update;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
@@ -92,6 +93,21 @@ public class ClubEndpoint : EndpointGroupBase
             .WithSummary("Rời khỏi câu lạc bộ hoặc xóa thành viên khỏi nhóm (FR03)")
             .RequireAuthorization();
 
+        var monthlyMembership = fr03Group.MapGroup("{id:guid}/monthly-membership").RequireAuthorization();
+        var upgradesV2 = monthlyMembership.MapGroup("v2");
+        upgradesV2.MapPut("policy", async (Guid id, MonthlyUpgradeThresholds input, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new SaveMonthlyUpgradeThresholdsCommand(id, input), ct)).Match(onSuccess: data => Results.Ok(data)));
+        upgradesV2.MapGet("conditions", async (Guid id, Guid? userId, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ReadMonthlyUpgradeConditionsQuery(id, userId), ct)).Match(onSuccess: data => Results.Ok(data)));
+        upgradesV2.MapGet("requests", async (Guid id, int? page, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ListPendingMonthlyUpgradesQuery(id, page ?? 1), ct)).Match(onSuccess: data => Results.Ok(data)));
+        upgradesV2.MapGet("requests/{requestId:guid}", async (Guid id, Guid requestId, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ReadMonthlyUpgradeConditionsQuery(id, null, requestId), ct)).Match(onSuccess: data => Results.Ok(data)));
+        upgradesV2.MapPost("requests", async (Guid id, bool? downgrade, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new SubmitMonthlyUpgradeCommand(id, downgrade == true), ct)).Match(onSuccess: data => Results.Ok(data)));
+        upgradesV2.MapPost("members/{userId:guid}/upgrade", async (Guid id, Guid userId, MonthlyUpgradeAction input, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ReviewMonthlyUpgradeCommand(id, userId, input.RequestId, input.Approve, input.Reason, input.Downgrade), ct))
+                .Match(onSuccess: data => Results.Ok(data)));
         // --- GROUP ROLES MANAGEMENT (FR03) ---
         fr03Group.MapGet("permissions", GetAllClubPermissions)
             .WithName("GetAllClubPermissions")
@@ -181,7 +197,8 @@ public class ClubEndpoint : EndpointGroupBase
             .RequireGroupPermission(Domain.Constants.GroupPermissions.Finance.BankManage);
     }
 
-    // --- FR06 Handlers ---
+    public sealed record MonthlyUpgradeAction(Guid? RequestId, bool Approve, string? Reason, bool Downgrade = false);
+
     private static async Task<IResult> GetPaymentBankAccount(Guid clubId, ISender sender, CancellationToken ct)
     {
         var result = await sender.Send(new Application.Features.Payments.BankAccount.Get.GetPaymentBankAccountQuery(clubId), ct);
@@ -298,6 +315,11 @@ public class ClubEndpoint : EndpointGroupBase
     private static async Task<IResult> UpdateMemberFeePlan(Guid id, Guid userId,
         UpdateMemberFeePlanRequest request, ISender sender, CancellationToken cancellationToken)
     {
+        if (request.MemberType == "MONTHLY")
+        {
+            var upgrade = await sender.Send(new ReviewMonthlyUpgradeCommand(id, userId, null, true, null), cancellationToken);
+            return upgrade.Match(onSuccess: _ => Results.Ok(new { Success = true }));
+        }
         var result = await sender.Send(new UpdateMemberFeePlanCommand(id, userId, request.MemberType), cancellationToken);
         return result.Match(onSuccess: success => Results.Ok(new { Success = success }));
     }
@@ -450,3 +472,5 @@ public class ClubEndpoint : EndpointGroupBase
         return result.Match(onSuccess: data => Results.Ok(data));
     }
 }
+
+

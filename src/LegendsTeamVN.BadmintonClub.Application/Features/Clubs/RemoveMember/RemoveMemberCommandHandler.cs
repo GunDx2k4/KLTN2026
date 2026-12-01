@@ -1,3 +1,4 @@
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.Core.Application.Messaging.CQRS;
@@ -9,7 +10,8 @@ namespace LegendsTeamVN.BadmintonClub.Application.Features.Clubs.RemoveMember;
 
 public sealed class RemoveMemberCommandHandler(
     IClubMemberRepository clubMemberRepository,
-    ICurrentUserService currentUserService) : ICommandHandler<RemoveMemberCommand, bool>
+    ICurrentUserService currentUserService,
+    ILedgerWriteRepository locks) : ICommandHandler<RemoveMemberCommand, bool>
 {
     public async Task<Result<bool>> Handle(RemoveMemberCommand request, CancellationToken cancellationToken)
     {
@@ -19,8 +21,10 @@ public sealed class RemoveMemberCommandHandler(
             return Result.Failure<bool>(Error.Unauthorized("User.Unauthorized", "Vui lòng đăng nhập."));
         }
 
+        if (!await locks.LockGroupAsync(request.ClubId, cancellationToken))
+            return Result.Failure<bool>(Error.NotFound("Club.NotFound", "Không tìm thấy câu lạc bộ."));
         var targetMembership = await clubMemberRepository.FindSingleAsync(
-            m => m.GroupId == request.ClubId && m.UserId == request.TargetUserId,
+            m => m.GroupId == request.ClubId && m.UserId == request.TargetUserId && !m.IsDeleted,
             cancellationToken,
             m => m.RoleEntity
         );
@@ -36,7 +40,7 @@ public sealed class RemoveMemberCommandHandler(
         {
             // Caller must be Host/Admin to remove another member
             var callerMembership = await clubMemberRepository.FindSingleAsync(
-                m => m.GroupId == request.ClubId && m.UserId == currentUserId.Value,
+                m => m.GroupId == request.ClubId && m.UserId == currentUserId.Value && !m.IsDeleted,
                 cancellationToken,
                 m => m.RoleEntity
             );
@@ -68,7 +72,12 @@ public sealed class RemoveMemberCommandHandler(
             }
         }
 
+        await locks.LockMemberAsync(request.ClubId, request.TargetUserId, cancellationToken);
         clubMemberRepository.Remove(targetMembership);
         return Result.Success(true);
     }
 }
+
+
+
+

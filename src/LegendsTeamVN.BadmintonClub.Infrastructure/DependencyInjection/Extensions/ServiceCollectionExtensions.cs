@@ -73,6 +73,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IUserIdProvider, SessionUserIdProvider>();
         services.AddScoped<ISessionRealtimePublisher, SignalRSessionRealtimePublisher>();
         services.AddHostedService<RotationOutboxWorker>();
+        services.AddHostedService<MonthlyMembershipNotificationWorker>();
         services.AddHostedService<RotationSchedulingWorker>();
 
         var credentialsJson = configuration["Firebase:CredentialsJson"];
@@ -132,3 +133,5 @@ public static class ServiceCollectionExtensions
         return services;
     }
 }
+
+

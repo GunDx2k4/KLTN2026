@@ -1,4 +1,6 @@
-using LegendsTeamVN.BadmintonClub.Application.DTOs.Notifications;
+﻿using LegendsTeamVN.BadmintonClub.Application.DTOs.Notifications;
+using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+using LegendsTeamVN.BadmintonClub.Domain.Constants;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Identity.Abstractions;
@@ -9,7 +11,8 @@ namespace LegendsTeamVN.BadmintonClub.Application.Features.Notifications.GetMy;
 
 public sealed class GetMyNotificationsQueryHandler(
     ICurrentUserService currentUserService,
-    INotificationRepository notificationRepository) : IQueryHandler<GetMyNotificationsQuery, IReadOnlyList<NotificationResponse>>
+    INotificationRepository notificationRepository,
+    IGroupAuthorizationService authorization) : IQueryHandler<GetMyNotificationsQuery, IReadOnlyList<NotificationResponse>>
 {
     public async Task<Result<IReadOnlyList<NotificationResponse>>> Handle(GetMyNotificationsQuery request, CancellationToken cancellationToken)
     {
@@ -38,7 +41,15 @@ public sealed class GetMyNotificationsQueryHandler(
         for (var index = 0; index < notifications.Count; index++)
         {
             var notification = notifications[index];
-            if (notification.ReferenceType == "GroupLedger" && notification.ReferenceId.HasValue)
+            if (notification.ReferenceType == "MonthlyMembershipUpgrade" && notification.ReferenceId.HasValue)
+            {
+                var target = await notificationRepository.ResolveMonthlyMembershipGroupIdAsync(notification.ReferenceId.Value, userId, cancellationToken);
+                if (target.HasValue && (target.Value.Owner || await authorization.HasCurrentPermissionAsync(userId, target.Value.GroupId,
+                    GroupPermissions.Member.RoleManage, cancellationToken)))
+                    notifications[index] = notification with { GroupId = target.Value.GroupId };
+                continue;
+            }
+        if (notification.ReferenceType == "GroupLedger" && notification.ReferenceId.HasValue)
             {
                 var groupId = await notificationRepository.ResolveLedgerGroupIdAsync(
                     notification.ReferenceId.Value, userId, cancellationToken);
@@ -63,4 +74,8 @@ public sealed class GetMyNotificationsQueryHandler(
         return Result.Success<IReadOnlyList<NotificationResponse>>(notifications);
     }
 }
+
+
+
+
 

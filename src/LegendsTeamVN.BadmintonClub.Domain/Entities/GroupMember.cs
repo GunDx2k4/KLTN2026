@@ -4,13 +4,14 @@ using LegendsTeamVN.Core.Domain.Aggregates;
 
 namespace LegendsTeamVN.BadmintonClub.Domain.Entities;
 
-public class GroupMember : AggregateRoot<Guid>
+public partial class GroupMember : AggregateRoot<Guid>
 {
     public Guid GroupId { get; private set; }
     public Guid UserId { get; private set; }
     public Guid RoleId { get; private set; }
     public string MemberType { get; private set; } = "MONTHLY";
     public DateTime? MonthlyMembershipSince { get; private set; }
+
     public DateTime? MonthlyExpiryDate { get; private set; }
     /// <summary>
     /// Trạng thái thành viên của thành viên nhóm. Miền giá trị: ACTIVE, LEAVED, BANNED.
@@ -44,6 +45,7 @@ public class GroupMember : AggregateRoot<Guid>
         Nickname = nickname;
         JoinedAt = DateTime.UtcNow;
         MonthlyMembershipSince = memberType == "MONTHLY" && status == ClubMemberStatus.ACTIVE ? JoinedAt : null;
+
     }
 
     public void UpdateRole(Guid newRoleId)
@@ -54,7 +56,10 @@ public class GroupMember : AggregateRoot<Guid>
     public void UpdateStatus(ClubMemberStatus newStatus)
     {
         if (Status != newStatus)
+        {
             MonthlyMembershipSince = newStatus == ClubMemberStatus.ACTIVE && MemberType == "MONTHLY" ? DateTime.UtcNow : null;
+
+        }
         Status = newStatus;
     }
 
@@ -77,8 +82,14 @@ public class GroupMember : AggregateRoot<Guid>
     public void UpdateMemberType(string memberType, DateTime? monthlyExpiryDate)
     {
         if (MemberType != memberType)
-            MonthlyMembershipSince = memberType == "MONTHLY" && Status == ClubMemberStatus.ACTIVE ? DateTime.UtcNow : null;
+        {
+            var now = DateTime.UtcNow;
+            MonthlyMembershipSince = memberType == "MONTHLY" && Status == ClubMemberStatus.ACTIVE ? now : null;
+
+        }
         MemberType = memberType;
         MonthlyExpiryDate = monthlyExpiryDate;
     }
 }
+
+

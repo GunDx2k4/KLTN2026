@@ -801,6 +801,14 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
                     b.Property<DateTimeOffset?>("ModifiedOnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("MonthlyUpgradeMinimumReputation")
+                        .HasColumnType("integer")
+                        .HasColumnName("monthly_upgrade_minimum_reputation");
+
+                    b.Property<int?>("MonthlyUpgradeMinimumSessions")
+                        .HasColumnType("integer")
+                        .HasColumnName("monthly_upgrade_minimum_sessions");
+
                     b.Property<DateTime?>("QualityComputedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("quality_computed_at");
@@ -1247,6 +1255,35 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("monthly_membership_since");
 
+                    b.Property<DateTime?>("MonthlyUpgradeDecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("monthly_upgrade_decided_at");
+
+                    b.Property<Guid?>("MonthlyUpgradeDecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("monthly_upgrade_decided_by");
+
+                    b.Property<string>("MonthlyUpgradeRejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("monthly_upgrade_rejection_reason");
+
+                    b.Property<Guid?>("MonthlyUpgradeRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("monthly_upgrade_request_id");
+
+                    b.Property<DateTime?>("MonthlyUpgradeRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("monthly_upgrade_requested_at");
+
+                    b.Property<bool?>("MonthlyUpgradeRequestedByMember")
+                        .HasColumnType("boolean")
+                        .HasColumnName("monthly_upgrade_requested_by_member");
+
+                    b.Property<int?>("MonthlyUpgradeStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("monthly_upgrade_status");
+
                     b.Property<Guid>("RoleId")
                         .HasColumnType("uuid")
                         .HasColumnName("id_role");
@@ -1271,7 +1308,11 @@ namespace LegendsTeamVN.BadmintonClub.Migrator.Migrations
                     b.HasIndex("UserId");
 
                     b.HasIndex("GroupId", "UserId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("NOT \"IsDeleted\"");
+
+                    b.HasIndex("GroupId", "MonthlyUpgradeStatus", "MonthlyUpgradeRequestedAt", "Id")
+                        .HasFilter("monthly_upgrade_status = 1 AND NOT \"IsDeleted\"");
 
                     b.ToTable("group_member", (string)null);
                 });

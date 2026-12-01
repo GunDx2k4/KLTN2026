@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+﻿using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Domain.Constants;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.Core.Application.Caching;
@@ -14,6 +14,19 @@ public sealed class GroupAuthorizationService(
 {
     private static string GetCacheKey(Guid userId, Guid groupId) => $"group:perm:{userId}:{groupId}";
 
+    public async Task<bool> HasCurrentPermissionAsync(Guid userId, Guid groupId, string permissionCode, CancellationToken cancellationToken = default)
+    {
+        var member = await dbContext.GroupMembers.AsNoTracking()
+            .Include(m => m.RoleEntity).ThenInclude(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+            .FirstOrDefaultAsync(m => m.GroupId == groupId && m.UserId == userId && !m.IsDeleted &&
+                m.Status == ClubMemberStatus.ACTIVE && !m.User.IsDeleted && m.User.IsActive &&
+                !m.Group.IsDeleted && m.Group.IsActive && !m.RoleEntity.IsDeleted && m.RoleEntity.GroupId == groupId, cancellationToken);
+        if (member is null) return false;
+        if (member.RoleEntity.IsHostRole || string.Equals(member.RoleEntity.RoleName, "Host", StringComparison.OrdinalIgnoreCase))
+            return GroupPermissions.All.Any(p => string.Equals(p.Code, permissionCode, StringComparison.OrdinalIgnoreCase));
+        return member.RoleEntity.RolePermissions.Any(p => string.Equals(p.Permission.PermissionCode, permissionCode, StringComparison.OrdinalIgnoreCase)) ||
+            permissionCode is GroupPermissions.Member.View or GroupPermissions.Operations.SessionView;
+    }
     public async Task<bool> HasPermissionAsync(Guid userId, Guid groupId, string permissionCode, CancellationToken cancellationToken = default)
     {
         var permissions = await GetUserPermissionsInGroupAsync(userId, groupId, cancellationToken);
@@ -103,3 +116,4 @@ public sealed class GroupAuthorizationService(
         return groupId;
     }
 }
+

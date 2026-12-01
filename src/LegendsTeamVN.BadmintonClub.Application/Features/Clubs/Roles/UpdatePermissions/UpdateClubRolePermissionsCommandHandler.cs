@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Application.Abstractions;
+﻿using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using LegendsTeamVN.Core.Application.Messaging.CQRS;
 using LegendsTeamVN.Core.Utilities.Results;
@@ -9,10 +9,13 @@ namespace LegendsTeamVN.BadmintonClub.Application.Features.Clubs.Roles.UpdatePer
 public sealed class UpdateClubRolePermissionsCommandHandler(
     IGroupRoleRepository groupRoleRepository,
     IClubMemberRepository clubMemberRepository,
-    IGroupAuthorizationService groupAuthService) : ICommandHandler<UpdateClubRolePermissionsCommand, bool>
+    IGroupAuthorizationService groupAuthService,
+    ILedgerWriteRepository locks) : ICommandHandler<UpdateClubRolePermissionsCommand, bool>
 {
     public async Task<Result<bool>> Handle(UpdateClubRolePermissionsCommand request, CancellationToken cancellationToken)
     {
+        if (!await locks.LockGroupAsync(request.ClubId, cancellationToken))
+            return Result.Failure<bool>(Error.NotFound("Club.NotFound", "Không tìm thấy câu lạc bộ."));
         var role = await groupRoleRepository.FindSingleAsync(
             r => r.Id == request.RoleId && r.GroupId == request.ClubId,
             cancellationToken,
@@ -45,3 +48,4 @@ public sealed class UpdateClubRolePermissionsCommandHandler(
         return Result.Success(true);
     }
 }
+

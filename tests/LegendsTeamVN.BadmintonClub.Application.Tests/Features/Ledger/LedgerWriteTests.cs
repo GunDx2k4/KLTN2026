@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Application.DTOs.Ledger.Responses;
+﻿using LegendsTeamVN.BadmintonClub.Application.DTOs.Ledger.Responses;
 using System.Data.Common;
 using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Application.DependencyInjection.Extensions;
@@ -122,6 +122,8 @@ public sealed class LedgerWriteTests
             services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<BadmintonDbContext>());
             services.AddScoped<ILedgerReadRepository, LedgerReadRepository>();
             services.AddScoped<ILedgerWriteRepository, LedgerWriteRepository>();
+            services.AddSingleton(Substitute.For<IMonthlyMembershipRepository>());
+            services.AddSingleton(Substitute.For<IUserManagerService>());
             services.AddScoped<LegendsTeamVN.BadmintonClub.Domain.Repositories.INotificationRepository, NotificationRepository>();
             services.AddScoped<LegendsTeamVN.BadmintonClub.Domain.Repositories.IOutboxRepository, OutboxRepository>();
             if (overlapLease)
@@ -310,3 +312,4 @@ public sealed class LedgerWriteTests
         Assert.Equal(1, await verify.GroupLedgers.CountAsync());
     }
 }
+

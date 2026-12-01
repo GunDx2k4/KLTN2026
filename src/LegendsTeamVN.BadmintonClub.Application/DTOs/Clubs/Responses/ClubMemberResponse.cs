@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Domain.Enums;
+﻿using LegendsTeamVN.BadmintonClub.Domain.Enums;
 
 namespace LegendsTeamVN.BadmintonClub.Application.DTOs.Clubs.Responses;
 
@@ -17,5 +17,7 @@ public record ClubMemberResponse(
     string? FullName = null,
     string? AvatarUrl = null,
     string? MemberType = "MONTHLY",
-    DateTime? MonthlyExpiryDate = null
+    DateTime? MonthlyExpiryDate = null,
+    bool HasActiveMonthlyBenefits = false
 );
+

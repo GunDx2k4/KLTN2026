@@ -1,4 +1,4 @@
-using LegendsTeamVN.BadmintonClub.Application.DTOs.Ledger.Responses;
+﻿using LegendsTeamVN.BadmintonClub.Application.DTOs.Ledger.Responses;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Constants;
@@ -17,17 +17,18 @@ public sealed class LedgerReadTests
     [LedgerIntegrationFact]
     public async Task MigrationRoundTripPreservesLegacyAndRefusesDownWithUnpaidObligation()
     {
-        await using var fixture = await LedgerTestDatabase.Create(baseline: true);
+        await using var fixture = await LedgerTestDatabase.Create();
         await using var db = fixture.Open();
         var ids = await PaymentTestDatabase.Seed(db);
         var role = new GroupRole(ids.Group, "Vai trò legacy");
         db.GroupRoles.Add(role);
         await db.SaveChangesAsync();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(LedgerTestDatabase.Baseline);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO group_member (id_member,id_group,id_user,id_role,member_type,status,joined_at,"CreatedOnUtc","IsDeleted")
             VALUES ({Guid.NewGuid()},{ids.Group},{ids.User},{role.Id},'MONTHLY','ACTIVE',{DateTime.UtcNow.AddYears(-1)},{DateTime.UtcNow},false)
             """);
-        var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(LedgerTestDatabase.Latest);
         Assert.Null(await db.GroupMembers.Select(m => m.MonthlyMembershipSince).SingleAsync());
         Assert.False(db.Database.HasPendingModelChanges());
@@ -40,7 +41,8 @@ public sealed class LedgerReadTests
             VALUES ({Guid.NewGuid()},{ids.Group},{ids.User},{month},300000,0,300000,'UNPAID',{DateTime.UtcNow},{ids.User},false,{DateTime.UtcNow})
             """);
         await Assert.ThrowsAnyAsync<Exception>(() => migrator.MigrateAsync(LedgerTestDatabase.Baseline));
-        Assert.Contains(LedgerTestDatabase.Latest, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Contains("20261105062612_AddOpenGroupLedger", await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*)::int AS \"Value\" FROM monthly_contribution WHERE status = 'UNPAID'").SingleAsync());
     }
 
     [LedgerIntegrationFact]
@@ -146,3 +148,5 @@ public sealed class LedgerReadTests
         Assert.Equal(monthly.Id, contributions.Items.Single().MonthlyContributionId);
     }
 }
+
+

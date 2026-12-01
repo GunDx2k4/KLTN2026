@@ -18,6 +18,7 @@ public static class ServiceCollectionExtensions
         services.AddMessageHandler(Assembly.GetExecutingAssembly());
         services.AddScoped<Features.Payments.Advance.AdvancePaymentConfiguration>();
         services.AddScoped<Features.Payments.Advance.AdvancePaymentService>();
+        services.AddScoped<Features.Clubs.MonthlyMembership.MonthlyUpgradeService>();
         var transactionIndex = services.ToList().FindIndex(descriptor =>
             descriptor.ServiceType == typeof(MediatR.IPipelineBehavior<,>) &&
             descriptor.ImplementationType == typeof(LegendsTeamVN.Core.Application.Behaviors.UnitOfWorkBehavior<,>));
