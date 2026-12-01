@@ -408,7 +408,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
             return Result.Failure(Error.Conflict("Session.InvalidTransition", "Trạng thái buổi chơi không cho phép phát hành khoản thu."));
         if (!allowRepublish && utcNow < utcEnd && Status is not (SessionStatus.PLAYING or SessionStatus.LOCKED))
             return Result.Failure(Error.Conflict("Settlement.NotEnded", "Buổi chơi chưa kết thúc khung giờ thuê sân."));
-        if (Matches.Any(m => !m.IsDeleted && m.Status == MatchStatus.PLAYING))
+        if (!allowRepublish && Matches.Any(m => !m.IsDeleted && m.Status == MatchStatus.PLAYING))
             return Result.Failure(Error.Conflict("Session.ActiveMatches", "Còn trận đang thi đấu, hãy kết thúc trận trước khi chốt buổi."));
         if (!confirmRemainingNoShows && Bookings.Any(b => !b.IsDeleted && b.Status == BookingStatus.CONFIRMED))
             return Result.Failure(Error.Conflict("Attendance.NoShowConfirmationRequired", "Cần xác nhận người đã đăng ký nhưng chưa có mặt trước khi chốt buổi."));
@@ -427,7 +427,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         {
             if (PublishedPreviewId == previewId && PublishedRequestHash == requestHash && PublishedBy == actorId)
                 return Result.Success();
-            if (!allowRepublish || AdvancePayments.Any(a => a.Received || a.Status == SessionAdvanceStatus.REVIEW))
+            if (!allowRepublish || AdvancePayments.Any(a => a.Status is SessionAdvanceStatus.REVIEW or SessionAdvanceStatus.REFUNDED || a.RefundOperatorId.HasValue))
                 return Result.Failure(Error.Conflict("Settlement.AlreadyPublished", "Buổi chơi đã phát hành khoản thu từ một yêu cầu khác."));
         }
         var calculated = SettlementAllocationEngine.Calculate(this, rule, users, memberships, costs, adjustments,
@@ -486,7 +486,10 @@ public partial class BadmintonSession : AggregateRoot<Guid>
                 advance.Allocate(memberFee?.FinalAmount ?? 0m, "Khoản ứng còn dư sau chốt phí.", now);
             else advance.Close("Buổi đã chốt sổ.", now);
         }
-        ApplyOperationalStatus(SessionStatus.CALCULATED, actorId, now);
+        if (Status != SessionStatus.CALCULATED)
+        {
+            ApplyOperationalStatus(SessionStatus.CALCULATED, actorId, now);
+        }
         RaiseDomainEvent(new SettlementPublishedDomainEvent(Id, GroupId, previewId, actorId, now,
             Array.AsReadOnly(feeIds.ToArray())));
         return Result.Success();

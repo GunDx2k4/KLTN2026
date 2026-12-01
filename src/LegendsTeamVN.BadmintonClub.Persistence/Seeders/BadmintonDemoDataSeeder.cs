@@ -1,11 +1,11 @@
 using LegendsTeamVN.BadmintonClub.Domain.Constants;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
+using LegendsTeamVN.BadmintonClub.Domain.Services;
+using LegendsTeamVN.BadmintonClub.Persistence.Repositories;
 using LegendsTeamVN.Core.Application.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using LegendsTeamVN.BadmintonClub.Domain.Services;
-using LegendsTeamVN.BadmintonClub.Persistence.Repositories;
 
 namespace LegendsTeamVN.BadmintonClub.Persistence.Seeders;
 
@@ -13,6 +13,8 @@ public class BadmintonDemoDataSeeder(
     BadmintonDbContext dbContext,
     ILogger<BadmintonDemoDataSeeder> logger) : IDataSeeder
 {
+    private static readonly TimeZoneInfo VietnamTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+
     public int Order => 4;
 
     public async Task SeedAsync(CancellationToken cancellationToken = default)
@@ -26,7 +28,7 @@ public class BadmintonDemoDataSeeder(
             return;
         }
 
-        var userDict = users.ToDictionary(u => u.EmailAddress ?? "", StringComparer.OrdinalIgnoreCase);
+        var userDict = users.ToDictionary(u => u.EmailAddress ?? string.Empty, StringComparer.OrdinalIgnoreCase);
 
         var admin = userDict.GetValueOrDefault("admin@l7ungdz.id.vn") ?? users[0];
         var user1 = userDict.GetValueOrDefault("user1@l7ungdz.id.vn") ?? users[0];
@@ -38,530 +40,774 @@ public class BadmintonDemoDataSeeder(
         var user7 = userDict.GetValueOrDefault("user7@l7ungdz.id.vn") ?? users[0];
         var user8 = userDict.GetValueOrDefault("user8@l7ungdz.id.vn") ?? users[0];
 
-        var allPermissions = await dbContext.GroupPermissions.ToListAsync(cancellationToken);
-
         var existingClub = await dbContext.ClubGroups.FirstOrDefaultAsync(c => c.Code == "CLB-CAUGIAY", cancellationToken);
-        if (existingClub == null)
-        {
-            // =========================================================================
-            // 1. CLB Cầu Lông Phong Trào Cầu Giấy (Host: user1)
-            // Sinh hoạt: Thứ 3 & Thứ 5 (18:30 - 21:00)
-            // =========================================================================
-            var club1 = new ClubGroup(
-                groupName: "CLB Cầu Lông Phong Trào Cầu Giấy",
-                description: "Nhóm cầu lông phong trào sinh hoạt đều đặn tối thứ 3 - 5 tại Cầu Giấy. Tinh thần thể thao vui vẻ, cọ xát, nâng cao thể lực sau giờ làm việc.",
-                avatarUrl: "https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?w=300",
-                fixedVenueName: "Sân Cầu Lông Nhà Thi Đấu Cầu Giấy",
-                fixedAddress: "35 Trần Quý Kiên, Dịch Vọng, Quận Cầu Giấy, Hà Nội",
-                lat: 21.0368m,
-                lng: 105.7925m,
-                minSkillLevel: SkillLevel.TB,
-                maxSkillLevel: SkillLevel.K,
-                groupQualityScore: 4.90m,
-                isRecruiting: true,
-                isActive: true,
-                code: "CLB-CAUGIAY"
-            );
-            await dbContext.ClubGroups.AddAsync(club1, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            var (c1Host, c1Deputy, c1Treasurer, c1Member, c1Guest) = await CreateClubRolesAsync(club1, allPermissions, cancellationToken);
-
-            dbContext.GroupMembers.AddRange(
-                new GroupMember(club1.Id, user1.Id, c1Host.Id, "MONTHLY", DateTime.UtcNow.AddMonths(6), ClubMemberStatus.ACTIVE, "Trần Việt Dũng (Host)"),
-                new GroupMember(club1.Id, user2.Id, c1Deputy.Id, "MONTHLY", DateTime.UtcNow.AddMonths(3), ClubMemberStatus.ACTIVE, "Phương Mai"),
-                new GroupMember(club1.Id, user3.Id, c1Treasurer.Id, "MONTHLY", DateTime.UtcNow.AddMonths(3), ClubMemberStatus.ACTIVE, "Lê Thăng Long"),
-                new GroupMember(club1.Id, user4.Id, c1Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(1), ClubMemberStatus.ACTIVE, "Phạm Tuấn Anh"),
-                new GroupMember(club1.Id, user5.Id, c1Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(2), ClubMemberStatus.ACTIVE, "Vũ Hoàng Minh"),
-                new GroupMember(club1.Id, user6.Id, c1Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Đặng Phương Thảo"),
-                new GroupMember(club1.Id, user7.Id, c1Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Hoàng Quốc Bảo")
-            );
-
-            dbContext.GroupSchedules.AddRange(
-                new GroupSchedule(club1.Id, 2, new TimeOnly(18, 30), new TimeOnly(21, 0), true),
-                new GroupSchedule(club1.Id, 4, new TimeOnly(18, 30), new TimeOnly(21, 0), true)
-            );
-
-            dbContext.GroupBankAccounts.Add(new GroupBankAccount(club1.Id, "MBBank", "0901234567", "TRAN VIET DUNG"));
-            dbContext.GroupFeeRules.Add(new GroupFeeRule(club1.Id, FeeMode.DYNAMIC, monthlyFee: 350000, dailyMemberFee: 40000, guestFee: 50000, femaleDiscountDaily: 5000, femaleDiscountGuest: 10000));
-
-            dbContext.JoinRequests.AddRange(
-                new JoinRequest(club1.Id, user8.Id, "Em chào anh Dũng, em mới tập đánh được nửa năm ở khu Hoàng Mai, muốn xin vào CLB mình giao lưu học hỏi ạ!", JoinRequestStatus.PENDING),
-                new JoinRequest(club1.Id, user7.Id, "Xin gia nhập nhóm cầu lông Cầu Giấy cọ xát", JoinRequestStatus.APPROVED)
-            );
-
-            // =========================================================================
-            // 2. CLB Cầu Lông Đống Đa Warriors (Host: admin)
-            // Sinh hoạt: Thứ 2 & Thứ 4 (19:30 - 22:00)
-            // =========================================================================
-            var club2 = new ClubGroup(
-                groupName: "CLB Cầu Lông Đống Đa Warriors",
-                description: "Nhóm tập trung các bạn trẻ đam mê cầu lông khu vực Đống Đa, Ba Đình. Đánh vui là chính, nâng cao sức khỏe sau giờ hành chính.",
-                avatarUrl: "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=300",
-                fixedVenueName: "Nhà Thi Đấu Trịnh Hoài Đức",
-                fixedAddress: "12 Trịnh Hoài Đức, Cát Linh, Quận Đống Đa, Hà Nội",
-                lat: 21.0312m,
-                lng: 105.8335m,
-                minSkillLevel: SkillLevel.TBY,
-                maxSkillLevel: SkillLevel.TBK,
-                groupQualityScore: 4.80m,
-                isRecruiting: true,
-                isActive: true,
-                code: "CLB-DONGDA"
-            );
-            await dbContext.ClubGroups.AddAsync(club2, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            var (c2Host, c2Deputy, c2Treasurer, c2Member, c2Guest) = await CreateClubRolesAsync(club2, allPermissions, cancellationToken);
-
-            dbContext.GroupMembers.AddRange(
-                new GroupMember(club2.Id, admin.Id, c2Host.Id, "MONTHLY", DateTime.UtcNow.AddMonths(12), ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
-                new GroupMember(club2.Id, user1.Id, c2Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(3), ClubMemberStatus.ACTIVE, "Việt Dũng"),
-                new GroupMember(club2.Id, user2.Id, c2Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(2), ClubMemberStatus.ACTIVE, "Phương Mai"),
-                new GroupMember(club2.Id, user4.Id, c2Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Tuấn Anh"),
-                new GroupMember(club2.Id, user5.Id, c2Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(1), ClubMemberStatus.ACTIVE, "Hoàng Minh")
-            );
-
-            dbContext.GroupSchedules.AddRange(
-                new GroupSchedule(club2.Id, 1, new TimeOnly(19, 30), new TimeOnly(22, 0), true),
-                new GroupSchedule(club2.Id, 3, new TimeOnly(19, 30), new TimeOnly(22, 0), true)
-            );
-
-            dbContext.GroupBankAccounts.Add(new GroupBankAccount(club2.Id, "Vietcombank", "0123456789", "NGUYEN TUAN DUNG"));
-            dbContext.GroupFeeRules.Add(new GroupFeeRule(club2.Id, FeeMode.DYNAMIC, monthlyFee: 400000, dailyMemberFee: 45000, guestFee: 50000, femaleDiscountDaily: 5000, femaleDiscountGuest: 10000));
-
-            // =========================================================================
-            // 3. CLB Cầu Lông Hồ Tây Gió Lộng (Host: user2)
-            // Sinh hoạt: Sáng Thứ 7 & Sáng Chủ Nhật (07:30 - 10:30)
-            // =========================================================================
-            var club3 = new ClubGroup(
-                groupName: "CLB Cầu Lông Hồ Tây Gió Lộng",
-                description: "Nhóm cầu lông sinh hoạt sáng cuối tuần gần Hồ Tây. Không khí trong lành, tập luyện kỹ chiến thuật đánh đôi nhịp nhàng.",
-                avatarUrl: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=300",
-                fixedVenueName: "Sân Cầu Lông Tây Hồ",
-                fixedAddress: "101 Xuân Diệu, Phường Quảng An, Quận Tây Hồ, Hà Nội",
-                lat: 21.0615m,
-                lng: 105.8285m,
-                minSkillLevel: SkillLevel.TB,
-                maxSkillLevel: SkillLevel.K,
-                groupQualityScore: 4.75m,
-                isRecruiting: false,
-                isActive: true,
-                code: "CLB-HOTAY"
-            );
-            await dbContext.ClubGroups.AddAsync(club3, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            var (c3Host, _, _, c3Member, _) = await CreateClubRolesAsync(club3, allPermissions, cancellationToken);
-            dbContext.GroupMembers.AddRange(
-                new GroupMember(club3.Id, user2.Id, c3Host.Id, "MONTHLY", DateTime.UtcNow.AddMonths(6), ClubMemberStatus.ACTIVE, "Phương Mai (Host)"),
-                new GroupMember(club3.Id, user3.Id, c3Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(3), ClubMemberStatus.ACTIVE, "Thăng Long"),
-                new GroupMember(club3.Id, user5.Id, c3Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(3), ClubMemberStatus.ACTIVE, "Hoàng Minh"),
-                new GroupMember(club3.Id, user7.Id, c3Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Quốc Bảo")
-            );
-            dbContext.GroupSchedules.AddRange(
-                new GroupSchedule(club3.Id, 6, new TimeOnly(7, 30), new TimeOnly(10, 30), true),
-                new GroupSchedule(club3.Id, 0, new TimeOnly(7, 30), new TimeOnly(10, 30), true)
-            );
-
-            // =========================================================================
-            // 4. CLB Cầu Lông Bách Khoa - Xây Dựng (Host: user3)
-            // Sinh hoạt: Chiều Thứ 3 & Chiều Thứ 5 (16:00 - 18:00)
-            // =========================================================================
-            var club4 = new ClubGroup(
-                groupName: "CLB Cầu Lông Bách Khoa - Xây Dựng",
-                description: "Sân chơi thể thao cho sinh viên và cựu sinh viên Bách Khoa, Xây Dựng khu vực Giải Phóng - Hai Bà Trưng.",
-                avatarUrl: "https://images.unsplash.com/photo-1517649763962-0c623266ddc0?w=300",
-                fixedVenueName: "Nhà Thi Đấu Bách Khoa",
-                fixedAddress: "40 Tạ Quang Bửu, Phường Bách Khoa, Quận Hai Bà Trưng, Hà Nội",
-                lat: 21.0055m,
-                lng: 105.8458m,
-                minSkillLevel: SkillLevel.NB,
-                maxSkillLevel: SkillLevel.TB,
-                groupQualityScore: 4.60m,
-                isRecruiting: true,
-                isActive: true,
-                code: "CLB-BKXD"
-            );
-            await dbContext.ClubGroups.AddAsync(club4, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            var (c4Host, _, _, c4Member, _) = await CreateClubRolesAsync(club4, allPermissions, cancellationToken);
-            dbContext.GroupMembers.AddRange(
-                new GroupMember(club4.Id, user3.Id, c4Host.Id, "MONTHLY", DateTime.UtcNow.AddMonths(6), ClubMemberStatus.ACTIVE, "Thăng Long (Host)"),
-                new GroupMember(club4.Id, user4.Id, c4Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(2), ClubMemberStatus.ACTIVE, "Tuấn Anh"),
-                new GroupMember(club4.Id, user6.Id, c4Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Phương Thảo"),
-                new GroupMember(club4.Id, user8.Id, c4Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Khánh Linh")
-            );
-            dbContext.GroupSchedules.AddRange(
-                new GroupSchedule(club4.Id, 2, new TimeOnly(16, 0), new TimeOnly(18, 0), true),
-                new GroupSchedule(club4.Id, 4, new TimeOnly(16, 0), new TimeOnly(18, 0), true)
-            );
-
-            dbContext.JoinRequests.Add(
-                new JoinRequest(club4.Id, user1.Id, "Chào CLB Bách Khoa, mình cựu sinh viên K58 muốn tham gia sinh hoạt cùng anh em vào các buổi chiều tối!", JoinRequestStatus.PENDING)
-            );
-
-            // =========================================================================
-            // 5. CLB Cầu Lông Hà Đông Smashers (Host: user5)
-            // Sinh hoạt: Chiều Thứ 7 (14:00 - 17:00)
-            // =========================================================================
-            var club5 = new ClubGroup(
-                groupName: "CLB Cầu Lông Hà Đông Smashers",
-                description: "Nhóm tập hợp các tay vợt phong trào khu vực Hà Đông, Thanh Xuân. Giao lưu cọ xát nhiệt tình, tinh thần fair-play, bia cỏ sau trận.",
-                avatarUrl: "https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?w=300",
-                fixedVenueName: "Sân Cầu Lông Hà Trì",
-                fixedAddress: "Đường Hà Trì, Phường Hà Cầu, Quận Hà Đông, Hà Nội",
-                lat: 20.9635m,
-                lng: 105.7782m,
-                minSkillLevel: SkillLevel.TBK,
-                maxSkillLevel: SkillLevel.K,
-                groupQualityScore: 4.95m,
-                isRecruiting: true,
-                isActive: true,
-                code: "CLB-HADONG"
-            );
-            await dbContext.ClubGroups.AddAsync(club5, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            var (c5Host, _, _, c5Member, _) = await CreateClubRolesAsync(club5, allPermissions, cancellationToken);
-            dbContext.GroupMembers.AddRange(
-                new GroupMember(club5.Id, user5.Id, c5Host.Id, "MONTHLY", DateTime.UtcNow.AddMonths(12), ClubMemberStatus.ACTIVE, "Hoàng Minh (Host)"),
-                new GroupMember(club5.Id, user3.Id, c5Member.Id, "MONTHLY", DateTime.UtcNow.AddMonths(3), ClubMemberStatus.ACTIVE, "Thăng Long"),
-                new GroupMember(club5.Id, user7.Id, c5Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Quốc Bảo")
-            );
-            dbContext.GroupSchedules.AddRange(
-                new GroupSchedule(club5.Id, 6, new TimeOnly(14, 0), new TimeOnly(17, 0), true)
-            );
-
-            // =========================================================================
-            // 6. CLB Cầu Lông Thanh Xuân Vui Khỏe (Host: admin)
-            // Sinh hoạt: Chiều Chủ Nhật (14:30 - 17:30)
-            // =========================================================================
-            var club6 = new ClubGroup(
-                groupName: "CLB Cầu Lông Thanh Xuân Vui Khỏe",
-                description: "Giao lưu rèn luyện sức khỏe cuối tuần cho người mới chơi hoặc gia đình. Không áp lực thành tích, có hỗ trợ chỉnh dáng đập cầu.",
-                avatarUrl: "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=300",
-                fixedVenueName: "Nhà Thi Đấu Thanh Xuân",
-                fixedAddress: "166 Khuất Duy Tiến, Nhân Chính, Quận Thanh Xuân, Hà Nội",
-                lat: 20.9982m,
-                lng: 105.7989m,
-                minSkillLevel: SkillLevel.Y,
-                maxSkillLevel: SkillLevel.TB,
-                groupQualityScore: 4.40m,
-                isRecruiting: true,
-                isActive: true,
-                code: "CLB-THANHXUAN"
-            );
-            await dbContext.ClubGroups.AddAsync(club6, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            var (c6Host, _, _, c6Member, _) = await CreateClubRolesAsync(club6, allPermissions, cancellationToken);
-            dbContext.GroupMembers.AddRange(
-                new GroupMember(club6.Id, admin.Id, c6Host.Id, "MONTHLY", DateTime.UtcNow.AddMonths(12), ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
-                new GroupMember(club6.Id, user6.Id, c6Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Phương Thảo"),
-                new GroupMember(club6.Id, user8.Id, c6Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Khánh Linh")
-            );
-            dbContext.GroupSchedules.AddRange(
-                new GroupSchedule(club6.Id, 0, new TimeOnly(14, 30), new TimeOnly(17, 30), true)
-            );
-
-            // =========================================================================
-            // SESSIONS TIMELINE (Lịch sử từ đầu tháng 10/2026 đến hôm nay & tương lai)
-            // Hoàn toàn không chồng chéo khung giờ chơi của các thành viên!
-            // =========================================================================
-
-            // Tuần 1: Thứ 3 ngày 06/10/2026 (CLB Cầu Giấy 18:30 - 21:00) - COMPLETED
-            var dOct06 = new DateTime(2026, 10, 6, 11, 30, 0, DateTimeKind.Utc); // 18:30 VN
-            var sOct06 = new BadmintonSession(
-                club1.Id,
-                "Buổi tối thứ 3 giao lưu khai sân tháng 10",
-                dOct06,
-                dOct06.AddHours(2.5),
-                "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
-                courtCount: 2,
-                maxPlayers: 12,
-                courtRentalCost: 350000,
-                status: SessionStatus.COMPLETED
-            );
-            sOct06.CompleteAttendance(user1.Id, dOct06);
-            await dbContext.BadmintonSessions.AddAsync(sOct06, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                CreateCheckedInBooking(sOct06.Id, user1.Id, user1.Id, dOct06),
-                CreateCheckedInBooking(sOct06.Id, user2.Id, user1.Id, dOct06),
-                CreateCheckedInBooking(sOct06.Id, user3.Id, user1.Id, dOct06),
-                CreateCheckedInBooking(sOct06.Id, user4.Id, user1.Id, dOct06),
-                CreateCheckedInBooking(sOct06.Id, user5.Id, user1.Id, dOct06)
-            );
-            dbContext.SessionFees.AddRange(
-                new SessionFee(sOct06.Id, user1.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1001", "vietqr-payload-1", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct06.Id, user2.Id, 35000, PriceType.DAILY_MEMBER, "FEE-HN-1002", "vietqr-payload-2", PaymentMethod.BANK_TRANSFER, discountApplied: 5000, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct06.Id, user3.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1003", "vietqr-payload-3", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct06.Id, user4.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1004", "vietqr-payload-4", PaymentMethod.CASH, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct06.Id, user5.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1005", "vietqr-payload-5", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID)
-            );
-
-            // Tuần 2: Thứ 5 ngày 15/10/2026 (CLB Cầu Giấy 18:30 - 21:00) - COMPLETED
-            var dOct15 = new DateTime(2026, 10, 15, 11, 30, 0, DateTimeKind.Utc);
-            var sOct15 = new BadmintonSession(
-                club1.Id,
-                "Buổi tối thứ 5 cọ xát nâng cao thể lực",
-                dOct15,
-                dOct15.AddHours(2.5),
-                "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
-                courtCount: 2,
-                maxPlayers: 12,
-                courtRentalCost: 350000,
-                status: SessionStatus.COMPLETED
-            );
-            sOct15.CompleteAttendance(user1.Id, dOct15);
-            await dbContext.BadmintonSessions.AddAsync(sOct15, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                CreateCheckedInBooking(sOct15.Id, user1.Id, user1.Id, dOct15),
-                CreateCheckedInBooking(sOct15.Id, user2.Id, user1.Id, dOct15),
-                CreateCheckedInBooking(sOct15.Id, user4.Id, user1.Id, dOct15),
-                CreateCheckedInBooking(sOct15.Id, user6.Id, user1.Id, dOct15),
-                CreateCheckedInBooking(sOct15.Id, user7.Id, user1.Id, dOct15)
-            );
-            dbContext.SessionFees.AddRange(
-                new SessionFee(sOct15.Id, user1.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1006", "vietqr-payload-6", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct15.Id, user2.Id, 35000, PriceType.DAILY_MEMBER, "FEE-HN-1007", "vietqr-payload-7", PaymentMethod.BANK_TRANSFER, discountApplied: 5000, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct15.Id, user4.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1008", "vietqr-payload-8", PaymentMethod.CASH, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct15.Id, user6.Id, 35000, PriceType.DAILY_MEMBER, "FEE-HN-1009", "vietqr-payload-9", PaymentMethod.BANK_TRANSFER, discountApplied: 5000, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct15.Id, user7.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1010", "vietqr-payload-10", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID)
-            );
-
-            // Tuần 3: Thứ 4 ngày 21/10/2026 (CLB Đống Đa 19:30 - 22:00) - COMPLETED
-            var dOct21 = new DateTime(2026, 10, 21, 12, 30, 0, DateTimeKind.Utc);
-            var sOct21 = new BadmintonSession(
-                club2.Id,
-                "Buổi tối thứ 4 giao hữu câu lạc bộ Đống Đa",
-                dOct21,
-                dOct21.AddHours(2.5),
-                "Nhà Thi Đấu Trịnh Hoài Đức, 12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
-                courtCount: 2,
-                maxPlayers: 12,
-                courtRentalCost: 360000,
-                status: SessionStatus.COMPLETED
-            );
-            sOct21.CompleteAttendance(admin.Id, dOct21);
-            await dbContext.BadmintonSessions.AddAsync(sOct21, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                CreateCheckedInBooking(sOct21.Id, admin.Id, admin.Id, dOct21),
-                CreateCheckedInBooking(sOct21.Id, user1.Id, admin.Id, dOct21),
-                CreateCheckedInBooking(sOct21.Id, user2.Id, admin.Id, dOct21),
-                CreateCheckedInBooking(sOct21.Id, user4.Id, admin.Id, dOct21),
-                CreateCheckedInBooking(sOct21.Id, user5.Id, admin.Id, dOct21)
-            );
-            dbContext.SessionFees.AddRange(
-                new SessionFee(sOct21.Id, admin.Id, 45000, PriceType.DAILY_MEMBER, "FEE-HN-1011", "vietqr-payload-11", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct21.Id, user1.Id, 45000, PriceType.DAILY_MEMBER, "FEE-HN-1012", "vietqr-payload-12", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct21.Id, user2.Id, 40000, PriceType.DAILY_MEMBER, "FEE-HN-1013", "vietqr-payload-13", PaymentMethod.BANK_TRANSFER, discountApplied: 5000, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct21.Id, user4.Id, 45000, PriceType.DAILY_MEMBER, "FEE-HN-1014", "vietqr-payload-14", PaymentMethod.CASH, paymentStatus: PaymentStatus.PAID),
-                new SessionFee(sOct21.Id, user5.Id, 45000, PriceType.DAILY_MEMBER, "FEE-HN-1015", "vietqr-payload-15", PaymentMethod.BANK_TRANSFER, paymentStatus: PaymentStatus.PAID)
-            );
-
-            // Hôm nay: Thứ 2 ngày 26/10/2026 - Tối (CLB Đống Đa 19:30 - 22:00) - Đang diễn ra (PLAYING)
-            var dToday = new DateTime(2026, 10, 26, 12, 30, 0, DateTimeKind.Utc); // 19:30 VN
-            var sToday = new BadmintonSession(
-                club2.Id,
-                "Buổi tối thứ 2 rèn luyện sức bền đầu tuần",
-                dToday,
-                dToday.AddHours(2.5),
-                "Nhà Thi Đấu Trịnh Hoài Đức, 12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
-                courtCount: 2,
-                maxPlayers: 12,
-                courtRentalCost: 360000,
-                status: SessionStatus.PLAYING
-            );
-            await dbContext.BadmintonSessions.AddAsync(sToday, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            var bAdmin = CreateCheckedInBooking(sToday.Id, admin.Id, admin.Id, dToday);
-            var bU1 = CreateCheckedInBooking(sToday.Id, user1.Id, admin.Id, dToday);
-            var bU2 = CreateCheckedInBooking(sToday.Id, user2.Id, admin.Id, dToday);
-            var bU5 = CreateCheckedInBooking(sToday.Id, user5.Id, admin.Id, dToday);
-            sToday.CompleteAttendance(admin.Id, dToday);
-            dbContext.SessionBookings.AddRange(bAdmin, bU1, bU2, bU5,
-                new SessionBooking(sToday.Id, user4.Id, null, BookingStatus.CONFIRMED, 0));
-
-            // Ngày mai: Thứ 3 ngày 27/10/2026 - Chiều (CLB Bách Khoa 16:00 - 18:00) - OPEN (Khóa đăng ký gần kề)
-            var dTueBk = new DateTime(2026, 10, 27, 9, 0, 0, DateTimeKind.Utc); // 16:00 VN
-            var sTueBk = new BadmintonSession(
-                club4.Id,
-                "Buổi chiều thứ 3 sinh viên Bách Khoa giao lưu",
-                dTueBk,
-                dTueBk.AddHours(2),
-                "Nhà Thi Đấu Bách Khoa, 40 Tạ Quang Bửu, Hai Bà Trưng, Hà Nội",
-                courtCount: 1,
-                targetPlayerPerCourt: 6,
-                maxPlayers: 6,
-                courtRentalCost: 200000,
-                deadlineBooking: dTueBk.AddMinutes(-30),
-                status: SessionStatus.OPEN
-            );
-            await dbContext.BadmintonSessions.AddAsync(sTueBk, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                new SessionBooking(sTueBk.Id, user3.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueBk.Id, user4.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueBk.Id, user6.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueBk.Id, user8.Id, null, BookingStatus.CONFIRMED, 0)
-            );
-
-            // Ngày mai: Thứ 3 ngày 27/10/2026 - Tối (CLB Cầu Giấy 18:30 - 21:00) - OPEN (Đầy chỗ, có danh sách chờ)
-            // Lưu ý: user1, user2, user5 tham gia buổi tối Cầu Giấy (18:30) KHÔNG hề trùng với buổi chiều Bách Khoa (16:00-18:00)!
-            var dTueCg = new DateTime(2026, 10, 27, 11, 30, 0, DateTimeKind.Utc); // 18:30 VN
-            var sTueCg = new BadmintonSession(
-                club1.Id,
-                "Buổi tối thứ 3 cọ xát ghép cặp thi đấu",
-                dTueCg,
-                dTueCg.AddHours(2.5),
-                "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
-                courtCount: 1,
-                targetPlayerPerCourt: 6,
-                maxPlayers: 6,
-                courtRentalCost: 240000,
-                status: SessionStatus.OPEN
-            );
-            await dbContext.BadmintonSessions.AddAsync(sTueCg, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                new SessionBooking(sTueCg.Id, user1.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueCg.Id, user2.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueCg.Id, user5.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueCg.Id, user6.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueCg.Id, user7.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueCg.Id, user4.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sTueCg.Id, user8.Id, null, BookingStatus.WAITING, 1)
-            );
-
-            // Ngày kia: Thứ 4 ngày 28/10/2026 - Tối (CLB Đống Đa 19:30 - 22:00) - OPEN có tuyển vãng lai
-            var dWedDd = new DateTime(2026, 10, 28, 12, 30, 0, DateTimeKind.Utc); // 19:30 VN
-            var sWedDd = new BadmintonSession(
-                club2.Id,
-                "Buổi tối thứ 4 giao lưu mở rộng đón tiếp khách",
-                dWedDd,
-                dWedDd.AddHours(2.5),
-                "Nhà Thi Đấu Trịnh Hoài Đức, 12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
-                courtCount: 2,
-                targetPlayerPerCourt: 6,
-                maxPlayers: 12,
-                courtRentalCost: 360000,
-                status: SessionStatus.OPEN
-            );
-            await dbContext.BadmintonSessions.AddAsync(sWedDd, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                new SessionBooking(sWedDd.Id, admin.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sWedDd.Id, user1.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sWedDd.Id, user2.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sWedDd.Id, user4.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sWedDd.Id, user5.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sWedDd.Id, user7.Id, null, BookingStatus.CONFIRMED, 0)
-            );
-            var rWedDd = new GuestRecruitment(sWedDd.Id, slotsNeeded: 4, minSkillLevel: SkillLevel.TB, sharedCost: 50000, scanRadiusKm: 8.0m, status: RecruitmentStatus.ACTIVE);
-            dbContext.GuestRecruitments.Add(rWedDd);
-
-            // Thứ 5 ngày 29/10/2026 - Tối (CLB Cầu Giấy 18:30 - 21:00) - OPEN có tuyển vãng lai
-            var dThuCg = new DateTime(2026, 10, 29, 11, 30, 0, DateTimeKind.Utc); // 18:30 VN
-            var sThuCg = new BadmintonSession(
-                club1.Id,
-                "Buổi tối thứ 5 rèn luyện kỹ chiến thuật đôi",
-                dThuCg,
-                dThuCg.AddHours(2.5),
-                "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
-                courtCount: 2,
-                targetPlayerPerCourt: 6,
-                maxPlayers: 12,
-                courtRentalCost: 360000,
-                status: SessionStatus.OPEN
-            );
-            await dbContext.BadmintonSessions.AddAsync(sThuCg, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                new SessionBooking(sThuCg.Id, user1.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sThuCg.Id, user2.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sThuCg.Id, user3.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sThuCg.Id, user4.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sThuCg.Id, user5.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sThuCg.Id, user6.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sThuCg.Id, user7.Id, null, BookingStatus.CONFIRMED, 0)
-            );
-            var rThuCg = new GuestRecruitment(sThuCg.Id, slotsNeeded: 2, minSkillLevel: SkillLevel.TB, sharedCost: 50000, scanRadiusKm: 6.0m, status: RecruitmentStatus.ACTIVE);
-            dbContext.GuestRecruitments.Add(rThuCg);
-
-            // Cuối tuần: Thứ 7 ngày 31/10/2026 - Sáng (CLB Tây Hồ 07:30 - 10:30) - OPEN
-            var dSatTh = new DateTime(2026, 10, 31, 0, 30, 0, DateTimeKind.Utc); // 07:30 VN
-            var sSatTh = new BadmintonSession(
-                club3.Id,
-                "Buổi sáng thứ 7 không khí trong lành Hồ Tây",
-                dSatTh,
-                dSatTh.AddHours(3),
-                "Sân Cầu Lông Tây Hồ, 101 Xuân Diệu, Phường Quảng An, Tây Hồ, Hà Nội",
-                courtCount: 2,
-                maxPlayers: 10,
-                courtRentalCost: 300000,
-                status: SessionStatus.OPEN
-            );
-            await dbContext.BadmintonSessions.AddAsync(sSatTh, cancellationToken);
-            await SaveDemoChangesAsync(cancellationToken);
-
-            dbContext.SessionBookings.AddRange(
-                new SessionBooking(sSatTh.Id, user2.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sSatTh.Id, user3.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sSatTh.Id, user5.Id, null, BookingStatus.CONFIRMED, 0),
-                new SessionBooking(sSatTh.Id, user7.Id, null, BookingStatus.CONFIRMED, 0)
-            );
-
-            // =========================================================================
-            // Sổ Quỹ Thực Tế CLB Cầu Giấy (Group Ledgers)
-            // =========================================================================
-            dbContext.GroupLedgers.AddRange(
-                new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.MONTHLY_FUND, 2450000, "Thu tiền quỹ tháng 10 của 7 thành viên cố định"),
-                new GroupLedger(club1.Id, user1.Id, TransactionType.OUTFLOW, LedgerCategory.COURT_RENT, 700000, "Thanh toán tiền thuê sân buổi 06/10 và 15/10"),
-                new GroupLedger(club1.Id, user1.Id, TransactionType.OUTFLOW, LedgerCategory.SHUTTLE_EXPENSE, 520000, "Mua 2 ống cầu Ba Sao Pro thi đấu"),
-                new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.SESSION_FEE, 195000, "Thu tiền sân buổi giao lưu ngày 06/10", sOct06.Id),
-                new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.SESSION_FEE, 190000, "Thu tiền sân buổi giao lưu ngày 15/10", sOct15.Id)
-            );
-
-            // Đánh Giá CLB (Reviews)
-            dbContext.GroupReviews.AddRange(
-                new GroupReview(user2.Id, club1.Id, 5, "Sân thoáng mát, anh em nhiệt tình", "Nhóm sinh hoạt rất đều, đúng giờ, mọi người chia sẻ kỹ thuật rất tận tâm!"),
-                new GroupReview(user3.Id, club1.Id, 5, "Tổ chức rất tốt", "Host Dũng điều phối trận bài bản, cầu và nước đầy đủ chu đáo."),
-                new GroupReview(user4.Id, club1.Id, 4, "Buổi chơi chất lượng", "Trình độ vừa tầm, đánh rất đã tay, sẽ tiếp tục gắn bó lâu dài!")
-            );
-
-            // Thông Báo (Notifications)
-            dbContext.Notifications.AddRange(
-                new Notification(user1.Id, "Đơn gia nhập nhóm", "Bạn đã được duyệt làm thành viên của CLB Cầu Lông Đống Đa Warriors", NotificationType.QUEUE),
-                new Notification(user1.Id, "Nhắc nhở buổi chơi", "Buổi tối thứ 3 tại sân NTĐ Cầu Giấy sẽ bắt đầu lúc 18:30. Hãy đến khởi động đúng giờ nhé!", NotificationType.SESSION),
-                new Notification(user1.Id, "Yêu cầu gia nhập mới", "Thành viên Bùi Khánh Linh vừa gửi đơn xin gia nhập CLB Cầu Lông Phong Trào Cầu Giấy", NotificationType.QUEUE),
-                new Notification(admin.Id, "Thông báo hệ thống", "Hệ thống quản lý nhóm cầu lông LegendsTeamVN đã cập nhật phiên bản Hà Nội", NotificationType.SESSION)
-            );
-
-            dbContext.MemberReviews.Add(
-                new MemberReview(user2.Id, user1.Id, 5, "Nhiệt tình", "Đánh đôi công thủ toàn diện, bọc lót đồng đội rất tốt.")
-            );
-
-            await SaveDemoChangesAsync(cancellationToken);
-            await SeedReputationExampleAsync(club1, [user1, user2, user3], cancellationToken);
-            logger.LogInformation("Clean, logical monthly timeline seeded successfully for Hanoi badminton clubs.");
-        }
-        else
+        if (existingClub != null)
         {
             logger.LogInformation("Demo data already exists. Skipping.");
+            return;
         }
+
+        var allPermissions = await dbContext.GroupPermissions.ToListAsync(cancellationToken);
+        var nowUtc = DateTime.UtcNow;
+        var nowOffset = new DateTimeOffset(nowUtc, TimeSpan.Zero);
+        var todayVn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, VietnamTimeZone));
+
+        // =========================================================================
+        // 1. CLB Cầu Lông Phong Trào Cầu Giấy (Host: user1, FeeMode: DYNAMIC)
+        // =========================================================================
+        var club1 = new ClubGroup(
+            groupName: "CLB Cầu Lông Phong Trào Cầu Giấy",
+            description: "Nhóm cầu lông phong trào sinh hoạt đều đặn tối thứ 3 - 5 tại Cầu Giấy. Tinh thần thể thao vui vẻ, cọ xát, nâng cao thể lực sau giờ làm việc.",
+            avatarUrl: "https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?w=300",
+            fixedVenueName: "Sân Cầu Lông Nhà Thi Đấu Cầu Giấy",
+            fixedAddress: "35 Trần Quý Kiên, Dịch Vọng, Quận Cầu Giấy, Hà Nội",
+            lat: 21.0368m,
+            lng: 105.7925m,
+            minSkillLevel: SkillLevel.TB,
+            maxSkillLevel: SkillLevel.K,
+            groupQualityScore: 4.90m,
+            isRecruiting: true,
+            isActive: true,
+            code: "CLB-CAUGIAY"
+        );
+        club1.UpdateCourtDefaults(2, 350000m);
+        await dbContext.ClubGroups.AddAsync(club1, cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
+
+        var (c1Host, c1Deputy, c1Treasurer, c1Member, _) = await CreateClubRolesAsync(club1, allPermissions, cancellationToken);
+        var c1Members = new List<GroupMember>
+        {
+            new(club1.Id, user1.Id, c1Host.Id, "MONTHLY", nowUtc.AddMonths(6), ClubMemberStatus.ACTIVE, "Trần Việt Dũng (Host)"),
+            new(club1.Id, user2.Id, c1Deputy.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Phương Mai"),
+            new(club1.Id, user3.Id, c1Treasurer.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Lê Thăng Long"),
+            new(club1.Id, user4.Id, c1Member.Id, "MONTHLY", nowUtc.AddMonths(1), ClubMemberStatus.ACTIVE, "Phạm Tuấn Anh"),
+            new(club1.Id, user5.Id, c1Member.Id, "MONTHLY", nowUtc.AddMonths(2), ClubMemberStatus.ACTIVE, "Vũ Hoàng Minh"),
+            new(club1.Id, user6.Id, c1Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Đặng Phương Thảo"),
+            new(club1.Id, user7.Id, c1Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Hoàng Quốc Bảo")
+        };
+        dbContext.GroupMembers.AddRange(c1Members);
+
+        var c1Schedules = new List<GroupSchedule>
+        {
+            new(club1.Id, (int)DayOfWeek.Tuesday, new TimeOnly(18, 30), new TimeOnly(21, 0), true),
+            new(club1.Id, (int)DayOfWeek.Thursday, new TimeOnly(18, 30), new TimeOnly(21, 0), true)
+        };
+        dbContext.GroupSchedules.AddRange(c1Schedules);
+
+        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
+            club1.Id,
+            new PaymentBankSnapshot(Guid.NewGuid(), "970422", "MBBank", "0901234567", "TRAN VIET DUNG")));
+        var c1Rule = new GroupFeeRule(
+            club1.Id,
+            FeeMode.DYNAMIC,
+            monthlyFee: 350000,
+            dailyMemberFee: 40000,
+            guestFee: 50000,
+            femaleDiscountMonthly: 50000,
+            femaleDiscountDaily: 5000,
+            femaleDiscountGuest: 10000);
+        dbContext.GroupFeeRules.Add(c1Rule);
+
+        dbContext.JoinRequests.AddRange(
+            new JoinRequest(club1.Id, user8.Id, "Em chào anh Dũng, em mới tập đánh được nửa năm ở khu Hoàng Mai, muốn xin vào CLB mình giao lưu học hỏi ạ!", JoinRequestStatus.PENDING),
+            new JoinRequest(club1.Id, user7.Id, "Xin gia nhập nhóm cầu lông Cầu Giấy cọ xát", JoinRequestStatus.APPROVED)
+        );
+
+        // =========================================================================
+        // 2. CLB Cầu Lông Đống Đa Warriors (Host: admin, FeeMode: DYNAMIC)
+        // =========================================================================
+        var club2 = new ClubGroup(
+            groupName: "CLB Cầu Lông Đống Đa Warriors",
+            description: "Nhóm tập trung các bạn trẻ đam mê cầu lông khu vực Đống Đa, Ba Đình. Đánh vui là chính, nâng cao sức khỏe sau giờ hành chính.",
+            avatarUrl: "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=300",
+            fixedVenueName: "Nhà Thi Đấu Trịnh Hoài Đức",
+            fixedAddress: "12 Trịnh Hoài Đức, Cát Linh, Quận Đống Đa, Hà Nội",
+            lat: 21.0312m,
+            lng: 105.8335m,
+            minSkillLevel: SkillLevel.TBY,
+            maxSkillLevel: SkillLevel.TBK,
+            groupQualityScore: 4.80m,
+            isRecruiting: true,
+            isActive: true,
+            code: "CLB-DONGDA"
+        );
+        club2.UpdateCourtDefaults(2, 360000m);
+        await dbContext.ClubGroups.AddAsync(club2, cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
+
+        var (c2Host, _, _, c2Member, _) = await CreateClubRolesAsync(club2, allPermissions, cancellationToken);
+        var c2Members = new List<GroupMember>
+        {
+            new(club2.Id, admin.Id, c2Host.Id, "MONTHLY", nowUtc.AddMonths(12), ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
+            new(club2.Id, user1.Id, c2Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Việt Dũng"),
+            new(club2.Id, user2.Id, c2Member.Id, "MONTHLY", nowUtc.AddMonths(2), ClubMemberStatus.ACTIVE, "Phương Mai"),
+            new(club2.Id, user4.Id, c2Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Tuấn Anh"),
+            new(club2.Id, user5.Id, c2Member.Id, "MONTHLY", nowUtc.AddMonths(1), ClubMemberStatus.ACTIVE, "Hoàng Minh")
+        };
+        dbContext.GroupMembers.AddRange(c2Members);
+
+        var c2Schedules = new List<GroupSchedule>
+        {
+            new(club2.Id, (int)DayOfWeek.Monday, new TimeOnly(19, 30), new TimeOnly(22, 0), true),
+            new(club2.Id, (int)DayOfWeek.Wednesday, new TimeOnly(19, 30), new TimeOnly(22, 0), true)
+        };
+        dbContext.GroupSchedules.AddRange(c2Schedules);
+
+        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
+            club2.Id,
+            new PaymentBankSnapshot(Guid.NewGuid(), "970436", "Vietcombank", "0123456789", "NGUYEN TUAN DUNG")));
+        var c2Rule = new GroupFeeRule(
+            club2.Id,
+            FeeMode.DYNAMIC,
+            monthlyFee: 400000,
+            dailyMemberFee: 45000,
+            guestFee: 50000,
+            femaleDiscountMonthly: 50000,
+            femaleDiscountDaily: 5000,
+            femaleDiscountGuest: 10000);
+        dbContext.GroupFeeRules.Add(c2Rule);
+
+        // =========================================================================
+        // 3. CLB Cầu Lông Hồ Tây Gió Lộng (Host: user2, FeeMode: FIXED)
+        // =========================================================================
+        var club3 = new ClubGroup(
+            groupName: "CLB Cầu Lông Hồ Tây Gió Lộng",
+            description: "Nhóm cầu lông sinh hoạt sáng cuối tuần gần Hồ Tây. Không khí trong lành, tập luyện kỹ chiến thuật đánh đôi nhịp nhàng.",
+            avatarUrl: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=300",
+            fixedVenueName: "Sân Cầu Lông Tây Hồ",
+            fixedAddress: "101 Xuân Diệu, Phường Quảng An, Quận Tây Hồ, Hà Nội",
+            lat: 21.0615m,
+            lng: 105.8285m,
+            minSkillLevel: SkillLevel.TB,
+            maxSkillLevel: SkillLevel.K,
+            groupQualityScore: 4.75m,
+            isRecruiting: false,
+            isActive: true,
+            code: "CLB-HOTAY"
+        );
+        club3.UpdateCourtDefaults(2, 300000m);
+        await dbContext.ClubGroups.AddAsync(club3, cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
+
+        var (c3Host, _, _, c3Member, _) = await CreateClubRolesAsync(club3, allPermissions, cancellationToken);
+        var c3Members = new List<GroupMember>
+        {
+            new(club3.Id, user2.Id, c3Host.Id, "MONTHLY", nowUtc.AddMonths(6), ClubMemberStatus.ACTIVE, "Phương Mai (Host)"),
+            new(club3.Id, user3.Id, c3Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Thăng Long"),
+            new(club3.Id, user5.Id, c3Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Hoàng Minh"),
+            new(club3.Id, user7.Id, c3Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Quốc Bảo")
+        };
+        dbContext.GroupMembers.AddRange(c3Members);
+        dbContext.GroupSchedules.AddRange(
+            new GroupSchedule(club3.Id, (int)DayOfWeek.Saturday, new TimeOnly(7, 30), new TimeOnly(10, 30), true),
+            new GroupSchedule(club3.Id, (int)DayOfWeek.Sunday, new TimeOnly(7, 30), new TimeOnly(10, 30), true)
+        );
+        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
+            club3.Id,
+            new PaymentBankSnapshot(Guid.NewGuid(), "970407", "Techcombank", "19034567890", "NGUYEN THI PHUONG MAI")));
+        var c3Rule = new GroupFeeRule(
+            club3.Id,
+            FeeMode.FIXED,
+            monthlyFee: 500000,
+            dailyMemberFee: 60000,
+            guestFee: 70000,
+            femaleDiscountMonthly: 50000,
+            femaleDiscountDaily: 10000,
+            femaleDiscountGuest: 10000);
+        dbContext.GroupFeeRules.Add(c3Rule);
+
+        // =========================================================================
+        // 4. CLB Cầu Lông Bách Khoa - Xây Dựng (Host: user3, FeeMode: FIXED)
+        // =========================================================================
+        var club4 = new ClubGroup(
+            groupName: "CLB Cầu Lông Bách Khoa - Xây Dựng",
+            description: "Sân chơi thể thao cho sinh viên và cựu sinh viên Bách Khoa, Xây Dựng khu vực Giải Phóng - Hai Bà Trưng.",
+            avatarUrl: "https://images.unsplash.com/photo-1517649763962-0c623266ddc0?w=300",
+            fixedVenueName: "Nhà Thi Đấu Bách Khoa",
+            fixedAddress: "40 Tạ Quang Bửu, Phường Bách Khoa, Quận Hai Bà Trưng, Hà Nội",
+            lat: 21.0055m,
+            lng: 105.8458m,
+            minSkillLevel: SkillLevel.NB,
+            maxSkillLevel: SkillLevel.TB,
+            groupQualityScore: 4.60m,
+            isRecruiting: true,
+            isActive: true,
+            code: "CLB-BKXD"
+        );
+        club4.UpdateCourtDefaults(1, 200000m);
+        await dbContext.ClubGroups.AddAsync(club4, cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
+
+        var (c4Host, _, _, c4Member, _) = await CreateClubRolesAsync(club4, allPermissions, cancellationToken);
+        var c4Members = new List<GroupMember>
+        {
+            new(club4.Id, user3.Id, c4Host.Id, "MONTHLY", nowUtc.AddMonths(6), ClubMemberStatus.ACTIVE, "Thăng Long (Host)"),
+            new(club4.Id, user4.Id, c4Member.Id, "MONTHLY", nowUtc.AddMonths(2), ClubMemberStatus.ACTIVE, "Tuấn Anh"),
+            new(club4.Id, user6.Id, c4Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Phương Thảo"),
+            new(club4.Id, user8.Id, c4Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Khánh Linh")
+        };
+        dbContext.GroupMembers.AddRange(c4Members);
+        dbContext.GroupSchedules.AddRange(
+            new GroupSchedule(club4.Id, (int)DayOfWeek.Tuesday, new TimeOnly(16, 0), new TimeOnly(18, 0), true),
+            new GroupSchedule(club4.Id, (int)DayOfWeek.Thursday, new TimeOnly(16, 0), new TimeOnly(18, 0), true)
+        );
+        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
+            club4.Id,
+            new PaymentBankSnapshot(Guid.NewGuid(), "970416", "ACB", "168923456", "LE THANG LONG")));
+        dbContext.GroupFeeRules.Add(new GroupFeeRule(
+            club4.Id,
+            FeeMode.FIXED,
+            monthlyFee: 250000,
+            dailyMemberFee: 35000,
+            guestFee: 45000,
+            femaleDiscountMonthly: 30000,
+            femaleDiscountDaily: 5000,
+            femaleDiscountGuest: 5000));
+
+        dbContext.JoinRequests.Add(
+            new JoinRequest(club4.Id, user1.Id, "Chào CLB Bách Khoa, mình cựu sinh viên K58 muốn tham gia sinh hoạt cùng anh em vào các buổi chiều tối!", JoinRequestStatus.PENDING)
+        );
+
+        // =========================================================================
+        // 5. CLB Cầu Lông Hà Đông Smashers (Host: user5, FeeMode: DYNAMIC)
+        // =========================================================================
+        var club5 = new ClubGroup(
+            groupName: "CLB Cầu Lông Hà Đông Smashers",
+            description: "Nhóm tập hợp các tay vợt phong trào khu vực Hà Đông, Thanh Xuân. Giao lưu cọ xát nhiệt tình, tinh thần fair-play, bia cỏ sau trận.",
+            avatarUrl: "https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?w=300",
+            fixedVenueName: "Sân Cầu Lông Hà Trì",
+            fixedAddress: "Đường Hà Trì, Phường Hà Cầu, Quận Hà Đông, Hà Nội",
+            lat: 20.9635m,
+            lng: 105.7782m,
+            minSkillLevel: SkillLevel.TBK,
+            maxSkillLevel: SkillLevel.K,
+            groupQualityScore: 4.95m,
+            isRecruiting: true,
+            isActive: true,
+            code: "CLB-HADONG"
+        );
+        club5.UpdateCourtDefaults(2, 320000m);
+        await dbContext.ClubGroups.AddAsync(club5, cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
+
+        var (c5Host, _, _, c5Member, _) = await CreateClubRolesAsync(club5, allPermissions, cancellationToken);
+        var c5Members = new List<GroupMember>
+        {
+            new(club5.Id, user5.Id, c5Host.Id, "MONTHLY", nowUtc.AddMonths(12), ClubMemberStatus.ACTIVE, "Hoàng Minh (Host)"),
+            new(club5.Id, user3.Id, c5Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Thăng Long"),
+            new(club5.Id, user7.Id, c5Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Quốc Bảo")
+        };
+        dbContext.GroupMembers.AddRange(c5Members);
+        dbContext.GroupSchedules.AddRange(
+            new GroupSchedule(club5.Id, (int)DayOfWeek.Saturday, new TimeOnly(14, 0), new TimeOnly(17, 0), true)
+        );
+        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
+            club5.Id,
+            new PaymentBankSnapshot(Guid.NewGuid(), "970423", "TPBank", "03891234567", "VU HOANG MINH")));
+        var c5Rule = new GroupFeeRule(
+            club5.Id,
+            FeeMode.DYNAMIC,
+            monthlyFee: 450000,
+            dailyMemberFee: 50000,
+            guestFee: 60000,
+            femaleDiscountMonthly: 50000,
+            femaleDiscountDaily: 10000,
+            femaleDiscountGuest: 10000);
+        dbContext.GroupFeeRules.Add(c5Rule);
+
+        // =========================================================================
+        // 6. CLB Cầu Lông Thanh Xuân Vui Khỏe (Host: admin, FeeMode: FIXED)
+        // =========================================================================
+        var club6 = new ClubGroup(
+            groupName: "CLB Cầu Lông Thanh Xuân Vui Khỏe",
+            description: "Giao lưu rèn luyện sức khỏe cuối tuần cho người mới chơi hoặc gia đình. Không áp lực thành tích, có hỗ trợ chỉnh dáng đập cầu.",
+            avatarUrl: "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=300",
+            fixedVenueName: "Nhà Thi Đấu Thanh Xuân",
+            fixedAddress: "166 Khuất Duy Tiến, Nhân Chính, Quận Thanh Xuân, Hà Nội",
+            lat: 20.9982m,
+            lng: 105.7989m,
+            minSkillLevel: SkillLevel.Y,
+            maxSkillLevel: SkillLevel.TB,
+            groupQualityScore: 4.40m,
+            isRecruiting: true,
+            isActive: true,
+            code: "CLB-THANHXUAN"
+        );
+        club6.UpdateCourtDefaults(1, 220000m);
+        await dbContext.ClubGroups.AddAsync(club6, cancellationToken);
+        await SaveDemoChangesAsync(cancellationToken);
+
+        var (c6Host, _, _, c6Member, _) = await CreateClubRolesAsync(club6, allPermissions, cancellationToken);
+        dbContext.GroupMembers.AddRange(
+            new GroupMember(club6.Id, admin.Id, c6Host.Id, "MONTHLY", nowUtc.AddMonths(12), ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
+            new GroupMember(club6.Id, user6.Id, c6Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Phương Thảo"),
+            new GroupMember(club6.Id, user8.Id, c6Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Khánh Linh")
+        );
+        dbContext.GroupSchedules.AddRange(
+            new GroupSchedule(club6.Id, (int)DayOfWeek.Sunday, new TimeOnly(14, 30), new TimeOnly(17, 30), true)
+        );
+        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
+            club6.Id,
+            new PaymentBankSnapshot(Guid.NewGuid(), "970418", "BIDV", "21510001234567", "NGUYEN TUAN DUNG")));
+        dbContext.GroupFeeRules.Add(new GroupFeeRule(
+            club6.Id,
+            FeeMode.FIXED,
+            monthlyFee: 300000,
+            dailyMemberFee: 40000,
+            guestFee: 50000,
+            femaleDiscountMonthly: 30000,
+            femaleDiscountDaily: 5000,
+            femaleDiscountGuest: 5000));
+
+        // Lưu GroupMembers trước để JoinedAt / MonthlyMembershipSince có giá trị đầu tháng VN hợp lệ
+        await SaveDemoChangesAsync(cancellationToken);
+
+        // =========================================================================
+        // ĐÓNG QUỸ THÁNG HIỆN TẠI (MonthlyContributions -> kích hoạt VIP Early Booking & Queue)
+        // =========================================================================
+        var currentMonth = MonthlyContribution.CurrentMonth(nowUtc);
+        var c1MonthlyPaidTotal = 0m;
+        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[0], c1Rule, user1, currentMonth, user1.Id, nowUtc, markPaid: true);
+        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[1], c1Rule, user2, currentMonth, user1.Id, nowUtc, markPaid: true);
+        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[2], c1Rule, user3, currentMonth, user1.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club1.Id, c1Members[3], c1Rule, user4, currentMonth, user1.Id, nowUtc, markPaid: false);
+        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[4], c1Rule, user5, currentMonth, user1.Id, nowUtc, markPaid: true);
+
+        var c2MonthlyPaidTotal = 0m;
+        c2MonthlyPaidTotal += SeedMonthlyContribution(club2.Id, c2Members[0], c2Rule, admin, currentMonth, admin.Id, nowUtc, markPaid: true);
+        c2MonthlyPaidTotal += SeedMonthlyContribution(club2.Id, c2Members[1], c2Rule, user1, currentMonth, admin.Id, nowUtc, markPaid: true);
+        c2MonthlyPaidTotal += SeedMonthlyContribution(club2.Id, c2Members[2], c2Rule, user2, currentMonth, admin.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club2.Id, c2Members[4], c2Rule, user5, currentMonth, admin.Id, nowUtc, markPaid: false);
+
+        SeedMonthlyContribution(club3.Id, c3Members[0], c3Rule, user2, currentMonth, user2.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club3.Id, c3Members[1], c3Rule, user3, currentMonth, user2.Id, nowUtc, markPaid: true);
+
+        // =========================================================================
+        // TIMELINE BUỔI CHƠI ĐỘNG THEO THỜI ĐIỂM HIỆN TẠI (Asia/Ho_Chi_Minh)
+        // =========================================================================
+        var seededStartsByClub = new Dictionary<Guid, List<DateTime>>();
+
+        // 1. Lịch sử tuần -14 ngày: CLB Cầu Giấy (COMPLETED - DYNAMIC)
+        var dPast1 = VnDateTimeUtc(todayVn.AddDays(-14), 18, 30);
+        var (sPast1, collected1) = CreateSettledSession(
+            club1.Id,
+            "Buổi giao lưu khai sân đầu kỳ",
+            dPast1,
+            dPast1.AddHours(2.5),
+            "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
+            courtCount: 2,
+            maxPlayers: 12,
+            c1Rule,
+            [user1, user2, user3, user4, user5],
+            c1Members,
+            new SettlementCosts(ShuttlecockUsed: 4, ShuttlecockPrice: 25000, CourtRentalCost: 300000, ExtraExpense: 0),
+            actorId: user1.Id,
+            paidUserIds: [user1.Id, user2.Id, user3.Id, user4.Id, user5.Id],
+            markCompleted: true,
+            seededStartsByClub);
+        dbContext.BadmintonSessions.Add(sPast1);
+
+        // 2. Lịch sử tuần -9 ngày: CLB Cầu Giấy (COMPLETED - DYNAMIC có cả nữ vãng lai)
+        var dPast2 = VnDateTimeUtc(todayVn.AddDays(-9), 18, 30);
+        var (sPast2, collected2) = CreateSettledSession(
+            club1.Id,
+            "Buổi tối cọ xát nâng cao thể lực",
+            dPast2,
+            dPast2.AddHours(2.5),
+            "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
+            courtCount: 2,
+            maxPlayers: 12,
+            c1Rule,
+            [user1, user2, user4, user6, user7],
+            c1Members,
+            new SettlementCosts(ShuttlecockUsed: 3, ShuttlecockPrice: 25000, CourtRentalCost: 300000, ExtraExpense: 25000),
+            actorId: user1.Id,
+            paidUserIds: [user1.Id, user2.Id, user4.Id, user6.Id, user7.Id],
+            markCompleted: true,
+            seededStartsByClub);
+        dbContext.BadmintonSessions.Add(sPast2);
+
+        // 3. Lịch sử -5 ngày: CLB Hồ Tây (COMPLETED - FIXED để mẫu cả 2 chế độ tính tiền)
+        var dPast3 = VnDateTimeUtc(todayVn.AddDays(-5), 7, 30);
+        var (sPast3, _) = CreateSettledSession(
+            club3.Id,
+            "Buổi sáng cuối tuần Hồ Tây (Định mức cố định)",
+            dPast3,
+            dPast3.AddHours(3),
+            "Sân Cầu Lông Tây Hồ, 101 Xuân Diệu, Quảng An, Tây Hồ, Hà Nội",
+            courtCount: 2,
+            maxPlayers: 12,
+            c3Rule,
+            [user2, user3, user5, user7, user8],
+            c3Members,
+            new SettlementCosts(ShuttlecockUsed: 5, ShuttlecockPrice: 25000, CourtRentalCost: 300000, ExtraExpense: 0),
+            actorId: user2.Id,
+            paidUserIds: [user2.Id, user3.Id, user5.Id, user7.Id, user8.Id],
+            markCompleted: true,
+            seededStartsByClub);
+        dbContext.BadmintonSessions.Add(sPast3);
+
+        // 4. Buổi vừa chốt chi phí hôm qua: CLB Hà Đông (CALCULATED - có người PAID và người UNPAID)
+        var dCalc = VnDateTimeUtc(todayVn.AddDays(-1), 17, 30);
+        var (sCalc, _) = CreateSettledSession(
+            club5.Id,
+            "Buổi giao lưu Hà Đông (Chờ thu đủ phí)",
+            dCalc,
+            dCalc.AddHours(2.5),
+            "Sân Cầu Lông Hà Trì, Phường Hà Cầu, Quận Hà Đông, Hà Nội",
+            courtCount: 2,
+            maxPlayers: 12,
+            c5Rule,
+            [user5, user3, user7, user6],
+            c5Members,
+            new SettlementCosts(ShuttlecockUsed: 4, ShuttlecockPrice: 25000, CourtRentalCost: 300000, ExtraExpense: 0),
+            actorId: user5.Id,
+            paidUserIds: [user5.Id, user3.Id],
+            markCompleted: false,
+            seededStartsByClub);
+        dbContext.BadmintonSessions.Add(sCalc);
+
+        // 5. Hôm nay (Đang diễn ra - PLAYING): CLB Đống Đa Warriors (có Điểm danh & Xoay vòng trận đấu!)
+        var dTodayStart = nowUtc.AddMinutes(-30);
+        var sToday = new BadmintonSession(
+            club2.Id,
+            "Buổi rèn luyện sức bền hôm nay",
+            dTodayStart,
+            dTodayStart.AddHours(2.5),
+            "Nhà Thi Đấu Trịnh Hoài Đức, 12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
+            courtCount: 2,
+            targetPlayerPerCourt: 6,
+            maxPlayers: 12,
+            deadlineBooking: dTodayStart.AddHours(-2),
+            courtRentalCost: 360000,
+            status: SessionStatus.PLAYING,
+            address: "12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
+            lat: 21.0312m,
+            lng: 105.8335m
+        );
+        TrackSeededStart(seededStartsByClub, club2.Id, dTodayStart);
+
+        foreach (var player in new[] { admin, user1, user2, user5 })
+        {
+            sToday.Bookings.Add(CreateCheckedInBooking(sToday.Id, player.Id, admin.Id, dTodayStart));
+        }
+        sToday.Bookings.Add(new SessionBooking(sToday.Id, user4.Id, null, BookingStatus.CONFIRMED, 0));
+        sToday.CompleteAttendance(admin.Id, dTodayStart);
+        var rotResult = sToday.InitializeRotation(admin.Id, nowUtc);
+        if (rotResult.IsSuccess)
+        {
+            sToday.Matches.FirstOrDefault(m => m.CourtNumber == 1 && m.Status == MatchStatus.WAITING)?.StartMatch(nowUtc);
+        }
+        sToday.ClearDomainEvents();
+        dbContext.BadmintonSessions.Add(sToday);
+
+        // 6. Ngày mai - Chiều (OPEN + Shortage check): CLB Bách Khoa
+        var dTomorrowBk = VnDateTimeUtc(todayVn.AddDays(1), 16, 0);
+        var sTomorrowBk = new BadmintonSession(
+            club4.Id,
+            "Buổi chiều sinh viên Bách Khoa giao lưu",
+            dTomorrowBk,
+            dTomorrowBk.AddHours(2),
+            "Nhà Thi Đấu Bách Khoa, 40 Tạ Quang Bửu, Hai Bà Trưng, Hà Nội",
+            courtCount: 1,
+            targetPlayerPerCourt: 6,
+            maxPlayers: 6,
+            deadlineBooking: dTomorrowBk.AddMinutes(-30),
+            courtRentalCost: 200000,
+            status: SessionStatus.OPEN,
+            address: "40 Tạ Quang Bửu, Hai Bà Trưng, Hà Nội",
+            lat: 21.0055m,
+            lng: 105.8458m
+        );
+        sTomorrowBk.ConfigureShortage(minimumPlayers: 4, checkMinutes: 120, capacity: 6, startChanged: false);
+        sTomorrowBk.ScheduleShortageCheck();
+        TrackSeededStart(seededStartsByClub, club4.Id, dTomorrowBk);
+        sTomorrowBk.Bookings.Add(new SessionBooking(sTomorrowBk.Id, user3.Id, null, BookingStatus.CONFIRMED, 0));
+        sTomorrowBk.Bookings.Add(new SessionBooking(sTomorrowBk.Id, user4.Id, null, BookingStatus.CONFIRMED, 0));
+        sTomorrowBk.Bookings.Add(new SessionBooking(sTomorrowBk.Id, user6.Id, null, BookingStatus.CONFIRMED, 0));
+        dbContext.BadmintonSessions.Add(sTomorrowBk);
+
+        // 7. Ngày mai - Tối (OPEN đầy chỗ + Hàng chờ WAITING): CLB Cầu Giấy
+        var dTomorrowCg = VnDateTimeUtc(todayVn.AddDays(1), 18, 30);
+        var sTomorrowCg = new BadmintonSession(
+            club1.Id,
+            "Buổi tối cọ xát ghép cặp thi đấu",
+            dTomorrowCg,
+            dTomorrowCg.AddHours(2.5),
+            "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
+            courtCount: 1,
+            targetPlayerPerCourt: 6,
+            maxPlayers: 6,
+            courtRentalCost: 240000,
+            status: SessionStatus.OPEN,
+            address: "35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
+            lat: 21.0368m,
+            lng: 105.7925m
+        );
+        TrackSeededStart(seededStartsByClub, club1.Id, dTomorrowCg);
+        foreach (var pid in new[] { user1.Id, user2.Id, user5.Id, user6.Id, user7.Id, user4.Id })
+        {
+            sTomorrowCg.Bookings.Add(new SessionBooking(sTomorrowCg.Id, pid, null, BookingStatus.CONFIRMED, 0));
+        }
+        sTomorrowCg.Bookings.Add(new SessionBooking(sTomorrowCg.Id, user8.Id, null, BookingStatus.WAITING, 1));
+        dbContext.BadmintonSessions.Add(sTomorrowCg);
+
+        // 8. Ngày kia - Tối (OPEN có Tuyển Vãng Lai đang ACTIVE): CLB Đống Đa
+        var dDay2Dd = VnDateTimeUtc(todayVn.AddDays(2), 19, 30);
+        var sDay2Dd = new BadmintonSession(
+            club2.Id,
+            "Buổi tối giao lưu mở rộng đón tiếp khách",
+            dDay2Dd,
+            dDay2Dd.AddHours(2.5),
+            "Nhà Thi Đấu Trịnh Hoài Đức, 12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
+            courtCount: 2,
+            targetPlayerPerCourt: 6,
+            maxPlayers: 12,
+            courtRentalCost: 360000,
+            status: SessionStatus.OPEN,
+            address: "12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
+            lat: 21.0312m,
+            lng: 105.8335m
+        );
+        TrackSeededStart(seededStartsByClub, club2.Id, dDay2Dd);
+        foreach (var pid in new[] { admin.Id, user1.Id, user2.Id, user4.Id, user5.Id, user7.Id })
+        {
+            sDay2Dd.Bookings.Add(new SessionBooking(sDay2Dd.Id, pid, null, BookingStatus.CONFIRMED, 0));
+        }
+        sDay2Dd.Recruitments.Add(new GuestRecruitment(sDay2Dd.Id, slotsNeeded: 4, minSkillLevel: SkillLevel.TB, sharedCost: 50000, scanRadiusKm: 8.0m, status: RecruitmentStatus.ACTIVE));
+        dbContext.BadmintonSessions.Add(sDay2Dd);
+
+        // 9. Sau 3 ngày - Tối (OPEN bật EarlyBooking ưu tiên Hội viên tháng VIP): CLB Cầu Giấy
+        var dDay3Cg = VnDateTimeUtc(todayVn.AddDays(3), 18, 30);
+        var sEarlyCg = new BadmintonSession(
+            club1.Id,
+            "Buổi tối ưu tiên giữ chỗ sớm Hội viên Tháng",
+            dDay3Cg,
+            dDay3Cg.AddHours(2.5),
+            "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
+            courtCount: 2,
+            targetPlayerPerCourt: 6,
+            maxPlayers: 12,
+            courtRentalCost: 350000,
+            status: SessionStatus.OPEN,
+            address: "35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
+            lat: 21.0368m,
+            lng: 105.7925m
+        );
+        sEarlyCg.ConfigureEarlyBooking(true, 1440, nowUtc, sEarlyCg.DeadlineBooking, creating: true);
+        TrackSeededStart(seededStartsByClub, club1.Id, dDay3Cg);
+        sEarlyCg.Bookings.Add(new SessionBooking(sEarlyCg.Id, user1.Id, null, BookingStatus.CONFIRMED, 0));
+        sEarlyCg.Bookings.Add(new SessionBooking(sEarlyCg.Id, user2.Id, null, BookingStatus.CONFIRMED, 0));
+        dbContext.BadmintonSessions.Add(sEarlyCg);
+
+        // 10. Cuối tuần tới (+5 ngày) - Sáng (OPEN): CLB Hồ Tây
+        var dDay5Th = VnDateTimeUtc(todayVn.AddDays(5), 7, 30);
+        var sDay5Th = new BadmintonSession(
+            club3.Id,
+            "Buổi sáng cuối tuần không khí trong lành Hồ Tây",
+            dDay5Th,
+            dDay5Th.AddHours(3),
+            "Sân Cầu Lông Tây Hồ, 101 Xuân Diệu, Phường Quảng An, Tây Hồ, Hà Nội",
+            courtCount: 2,
+            targetPlayerPerCourt: 6,
+            maxPlayers: 10,
+            courtRentalCost: 300000,
+            status: SessionStatus.OPEN,
+            address: "101 Xuân Diệu, Tây Hồ, Hà Nội",
+            lat: 21.0615m,
+            lng: 105.8285m
+        );
+        TrackSeededStart(seededStartsByClub, club3.Id, dDay5Th);
+        foreach (var pid in new[] { user2.Id, user3.Id, user5.Id, user7.Id })
+        {
+            sDay5Th.Bookings.Add(new SessionBooking(sDay5Th.Id, pid, null, BookingStatus.CONFIRMED, 0));
+        }
+        sDay5Th.Recruitments.Add(new GuestRecruitment(sDay5Th.Id, slotsNeeded: 2, minSkillLevel: SkillLevel.TB, sharedCost: 60000, scanRadiusKm: 6.0m, status: RecruitmentStatus.ACTIVE));
+        dbContext.BadmintonSessions.Add(sDay5Th);
+
+        // Sinh thêm các buổi lịch định kỳ 30 ngày tới cho CLB 1 & CLB 2 (bỏ qua trùng ngày/giờ demo)
+        SeedRecurringSessions(club1, c1Schedules, nowOffset, daysAhead: 30, seededStartsByClub);
+        SeedRecurringSessions(club2, c2Schedules, nowOffset, daysAhead: 30, seededStartsByClub);
+
+        // =========================================================================
+        // Sổ Quỹ Thực Tế CLB Cầu Giấy & Đống Đa (GroupLedgers khớp số liệu thực tế)
+        // =========================================================================
+        dbContext.GroupLedgers.AddRange(
+            new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.MONTHLY_FUND, c1MonthlyPaidTotal, $"Thu tiền quỹ tháng {currentMonth.Month:00}/{currentMonth.Year} hội viên cố định"),
+            new GroupLedger(club1.Id, user1.Id, TransactionType.OUTFLOW, LedgerCategory.COURT_RENT, 600000, "Thanh toán tiền thuê sân 2 buổi gần nhất"),
+            new GroupLedger(club1.Id, user1.Id, TransactionType.OUTFLOW, LedgerCategory.SHUTTLE_EXPENSE, 175000, "Mua cầu lông cho 2 buổi gần nhất"),
+            new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.SESSION_FEE, collected1, $"Thu tiền buổi chơi {sPast1.Title}", sPast1.Id),
+            new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.SESSION_FEE, collected2, $"Thu tiền buổi chơi {sPast2.Title}", sPast2.Id),
+            new GroupLedger(club2.Id, admin.Id, TransactionType.INFLOW, LedgerCategory.MONTHLY_FUND, c2MonthlyPaidTotal, $"Thu tiền quỹ tháng {currentMonth.Month:00}/{currentMonth.Year} CLB Đống Đa")
+        );
+
+        // Đánh Giá CLB & Thành viên
+        dbContext.GroupReviews.AddRange(
+            new GroupReview(user2.Id, club1.Id, 5, "Sân thoáng mát, anh em nhiệt tình", "Nhóm sinh hoạt rất đều, đúng giờ, mọi người chia sẻ kỹ thuật rất tận tâm!"),
+            new GroupReview(user3.Id, club1.Id, 5, "Tổ chức rất tốt", "Host Dũng điều phối trận bài bản, cầu và nước đầy đủ chu đáo."),
+            new GroupReview(user4.Id, club1.Id, 4, "Buổi chơi chất lượng", "Trình độ vừa tầm, đánh rất đã tay, sẽ tiếp tục gắn bó lâu dài!")
+        );
+
+        dbContext.Notifications.AddRange(
+            new Notification(user1.Id, "Đơn gia nhập nhóm", "Bạn đã được duyệt làm thành viên của CLB Cầu Lông Đống Đa Warriors", NotificationType.QUEUE),
+            new Notification(user1.Id, "Nhắc nhở buổi chơi", "Buổi sinh hoạt CLB Cầu Giấy sắp diễn ra. Hãy đến khởi động đúng giờ nhé!", NotificationType.SESSION),
+            new Notification(user1.Id, "Yêu cầu gia nhập mới", "Thành viên Bùi Khánh Linh vừa gửi đơn xin gia nhập CLB Cầu Lông Phong Trào Cầu Giấy", NotificationType.QUEUE),
+            new Notification(admin.Id, "Thông báo hệ thống", "Hệ thống quản lý nhóm cầu lông LegendsTeamVN đã đồng bộ dữ liệu mẫu mới nhất", NotificationType.SESSION)
+        );
+
+        dbContext.MemberReviews.Add(
+            new MemberReview(user2.Id, user1.Id, 5, "Nhiệt tình", "Đánh đôi công thủ toàn diện, bọc lót đồng đội rất tốt.")
+        );
+
+        await SaveDemoChangesAsync(cancellationToken);
+        await SeedReputationExampleAsync(club1, [user1, user2, user3], cancellationToken);
+        logger.LogInformation("Clean, dynamic Badminton demo timeline seeded successfully.");
+    }
+
+    private decimal SeedMonthlyContribution(
+        Guid clubId,
+        GroupMember member,
+        GroupFeeRule rule,
+        AppUser user,
+        DateOnly month,
+        Guid actorId,
+        DateTime utcNow,
+        bool markPaid)
+    {
+        var issued = MonthlyContribution.Issue(member, rule, user.Gender, month, actorId, utcNow);
+        if (issued.IsFailure) return 0m;
+
+        var contribution = issued.Value;
+        if (markPaid)
+        {
+            contribution.ConfirmCollection(member, contribution.AmountDue, actorId, utcNow);
+        }
+
+        contribution.ClearDomainEvents();
+        dbContext.MonthlyContributions.Add(contribution);
+        return markPaid ? contribution.AmountDue : 0m;
+    }
+
+    private static (BadmintonSession Session, decimal TotalCollected) CreateSettledSession(
+        Guid clubId,
+        string title,
+        DateTime startUtc,
+        DateTime endUtc,
+        string courtLocation,
+        int courtCount,
+        int maxPlayers,
+        GroupFeeRule rule,
+        IReadOnlyCollection<AppUser> players,
+        IReadOnlyCollection<GroupMember> memberships,
+        SettlementCosts costs,
+        Guid actorId,
+        IReadOnlyCollection<Guid> paidUserIds,
+        bool markCompleted,
+        IDictionary<Guid, List<DateTime>> seededStartsByClub)
+    {
+        var session = new BadmintonSession(
+            clubId,
+            title,
+            startUtc,
+            endUtc,
+            courtLocation,
+            courtCount: courtCount,
+            targetPlayerPerCourt: Math.Max(4, maxPlayers / Math.Max(1, courtCount)),
+            maxPlayers: maxPlayers,
+            deadlineBooking: startUtc.AddHours(-2),
+            courtRentalCost: costs.CourtRentalCost,
+            status: SessionStatus.LOCKED);
+
+        TrackSeededStart(seededStartsByClub, clubId, startUtc);
+
+        foreach (var player in players)
+        {
+            session.Bookings.Add(CreateCheckedInBooking(session.Id, player.Id, actorId, startUtc));
+        }
+
+        var attendanceResult = session.CompleteAttendance(actorId, startUtc);
+        if (attendanceResult.IsFailure)
+            throw new InvalidOperationException(attendanceResult.Error.Message);
+
+        var publishUtc = endUtc.AddMinutes(10);
+        if (publishUtc > DateTime.UtcNow)
+            publishUtc = DateTime.UtcNow;
+
+        var requestHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+        var publishResult = session.PublishSettlement(
+            rule,
+            players,
+            memberships,
+            costs,
+            [],
+            Guid.NewGuid(),
+            requestHash,
+            actorId,
+            publishUtc,
+            confirmRemainingNoShows: true);
+        if (publishResult.IsFailure)
+            throw new InvalidOperationException(publishResult.Error.Message);
+
+        var paidSet = paidUserIds.ToHashSet();
+        foreach (var fee in session.Fees)
+        {
+            if (paidSet.Contains(fee.UserId) && fee.Amount > 0 && fee.PaymentStatus == PaymentStatus.UNPAID)
+            {
+                fee.ConfirmCashPayment(session, actorId, publishUtc);
+            }
+            fee.ClearDomainEvents();
+        }
+
+        if (markCompleted)
+        {
+            session.UpdateStatus(SessionStatus.COMPLETED);
+        }
+
+        session.ClearDomainEvents();
+        return (session, session.CalculateCollectedAmount());
+    }
+
+    private void SeedRecurringSessions(
+        ClubGroup club,
+        IEnumerable<GroupSchedule> schedules,
+        DateTimeOffset nowOffset,
+        int daysAhead,
+        IDictionary<Guid, List<DateTime>> seededStartsByClub)
+    {
+        var occurrences = RecurringScheduleEngine.CalculateOccurrences(schedules, nowOffset, daysAhead);
+        foreach (var (schedule, startUtc, endUtc) in occurrences)
+        {
+            if (HasNearbySession(seededStartsByClub, club.Id, startUtc))
+            {
+                continue;
+            }
+
+            var session = club.CreateRecurringSession(schedule, startUtc, endUtc);
+            TrackSeededStart(seededStartsByClub, club.Id, startUtc);
+            dbContext.BadmintonSessions.Add(session);
+        }
+    }
+
+    private static void TrackSeededStart(IDictionary<Guid, List<DateTime>> map, Guid clubId, DateTime startUtc)
+    {
+        if (!map.TryGetValue(clubId, out var list))
+        {
+            list = new List<DateTime>();
+            map[clubId] = list;
+        }
+        list.Add(startUtc);
+    }
+
+    private static bool HasNearbySession(IDictionary<Guid, List<DateTime>> map, Guid clubId, DateTime startUtc)
+    {
+        return map.TryGetValue(clubId, out var list) &&
+               list.Any(existing => Math.Abs((existing - startUtc).TotalHours) < 12);
+    }
+
+    private static DateTime VnDateTimeUtc(DateOnly dateVn, int hour, int minute)
+    {
+        var local = dateVn.ToDateTime(new TimeOnly(hour, minute), DateTimeKind.Unspecified);
+        return TimeZoneInfo.ConvertTimeToUtc(local, VietnamTimeZone);
     }
 
     private async Task SeedReputationExampleAsync(ClubGroup club, AppUser[] players, CancellationToken cancellationToken)
@@ -613,8 +859,7 @@ public class BadmintonDemoDataSeeder(
     private async Task SaveDemoChangesAsync(CancellationToken cancellationToken)
     {
         var month = MonthlyContribution.CurrentMonth(DateTime.UtcNow);
-        var beginning = TimeZoneInfo.ConvertTimeToUtc(month.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified),
-            TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh"));
+        var beginning = TimeZoneInfo.ConvertTimeToUtc(month.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), VietnamTimeZone);
         foreach (var entry in dbContext.ChangeTracker.Entries<GroupMember>()
                      .Where(e => e.State == EntityState.Added && e.Entity.MemberType == "MONTHLY" && e.Entity.Status == ClubMemberStatus.ACTIVE))
         {
@@ -645,24 +890,11 @@ public class BadmintonDemoDataSeeder(
         dbContext.GroupRoles.AddRange(hostRole, deputyRole, treasurerRole, memberRole, guestRole);
         await SaveDemoChangesAsync(cancellationToken);
 
-        // Assign permissions
         await GroupPermissionSeeder.AssignRolePermissionsAsync(dbContext, hostRole.Id, "Host", allPermissions, cancellationToken);
+        await GroupPermissionSeeder.AssignRolePermissionsAsync(dbContext, deputyRole.Id, "Phó nhóm", allPermissions, cancellationToken);
         await GroupPermissionSeeder.AssignRolePermissionsAsync(dbContext, treasurerRole.Id, "Thủ quỹ", allPermissions, cancellationToken);
         await GroupPermissionSeeder.AssignRolePermissionsAsync(dbContext, memberRole.Id, "Thành viên", allPermissions, cancellationToken);
         await GroupPermissionSeeder.AssignRolePermissionsAsync(dbContext, guestRole.Id, "Khách vãng lai", allPermissions, cancellationToken);
-
-        var deputyCodes = GroupPermissions.All
-            .Where(p => p.Code != GroupPermissions.Member.RoleManage)
-            .Select(p => p.Code)
-            .ToList();
-        var deputyPermIds = allPermissions
-            .Where(p => deputyCodes.Contains(p.PermissionCode, StringComparer.OrdinalIgnoreCase))
-            .Select(p => p.Id)
-            .ToList();
-        foreach (var pid in deputyPermIds)
-        {
-            dbContext.RolePermissions.Add(new RolePermission(deputyRole.Id, pid));
-        }
 
         await SaveDemoChangesAsync(cancellationToken);
         return (hostRole, deputyRole, treasurerRole, memberRole, guestRole);
