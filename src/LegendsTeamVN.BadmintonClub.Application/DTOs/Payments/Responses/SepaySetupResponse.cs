@@ -4,7 +4,7 @@ public sealed record SepayApplicationResponse(string ClientId, bool HasClientSec
     string FrontendBaseUrl, string CallbackUrl, bool Enabled, Guid? Revision, bool WebhookEnabled);
 public sealed record SepayConnectionResponse(Guid? ConnectionId, Guid? BankAccountId, string Status, long? CompanyId,
     string? Gateway, DateTime? ConnectedAt, bool ApplicationReady, bool WebhookEnabled,
-    DateTime? LastSyncedAt = null, string? LastSyncStatus = null, string? LastSyncError = null, int LastSyncedTransactionsCount = 0);
+    DateTime? LastSyncedAt = null, string? LastSyncStatus = null, string? LastSyncError = null, int LastSyncedTransactionsCount = 0, DateTime? OutflowEnabledAt = null);
 public sealed record SepayAuthorizationResponse(string AuthorizationUrl);
 public sealed record SepayCallbackResponse(string ReturnUrl);
 public sealed record SepayBankAccountResponse(long Id, string AccountNumber, string AccountHolder, string BankBin,

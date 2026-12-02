@@ -46,7 +46,7 @@ public sealed class SepayWebhookSecurityBehavior(ISepayWebhookVerifier verifier,
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Không tiếp nhận webhook SePay. BankAccountId={BankAccountId}, ErrorType={ErrorType}, TraceId={TraceId}.",
+            logger.LogError(ex, "Lỗi xử lý webhook SePay. BankAccountId={BankAccountId}, ErrorType={ErrorType}, TraceId={TraceId}.",
                 request.BankAccountId, ex.GetType().Name, traceId);
             return Unavailable();
         }

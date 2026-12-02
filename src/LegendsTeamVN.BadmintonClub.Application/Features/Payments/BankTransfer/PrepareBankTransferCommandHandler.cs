@@ -24,7 +24,7 @@ public sealed class PrepareBankTransferCommandHandler(IPaymentRepository fees, I
             return Result.Failure<PersonalFeeResponse>(Error.Conflict("Payments.SessionUnavailable", "Buổi chơi chưa sẵn sàng thanh toán."));
         var valid = fee.ValidateBankTransferPreparation();
         if (valid.IsFailure) return Result.Failure<PersonalFeeResponse>(valid.Error);
-        if (fee.PaymentRequestId.HasValue)
+        if (fee.PaymentRequestId.HasValue && fee.PaymentMethod == LegendsTeamVN.BadmintonClub.Domain.Enums.PaymentMethod.BANK_TRANSFER)
         {
             var access = fee.ValidateQrAccess();
             return access.IsFailure ? Result.Failure<PersonalFeeResponse>(access.Error) : Result.Success(PersonalFeeMapper.Map(fee, flags.Enabled, flags.WritesEnabled));

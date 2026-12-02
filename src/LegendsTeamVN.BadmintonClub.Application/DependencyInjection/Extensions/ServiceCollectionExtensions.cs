@@ -33,6 +33,7 @@ public static class ServiceCollectionExtensions
         services.Insert(transactionIndex + 2, ServiceDescriptor.Transient(typeof(MediatR.IPipelineBehavior<Features.Payments.Reconciliation.Webhook.IngestSepayEvidenceCommand,
             LegendsTeamVN.Core.Utilities.Results.Result<Features.Payments.Reconciliation.Webhook.SepayEvidenceIngestionOutcome>>), typeof(Features.Payments.Reconciliation.Webhook.IngestSepayEvidenceLockBehavior)));
         services.AddScoped<Features.Ledger.LedgerWriteSupport>();
+        services.AddScoped<Features.Payments.Outflows.ClubBankOutflowReconciliation>();
         transactionIndex = services.ToList().FindIndex(d => d.ServiceType == typeof(MediatR.IPipelineBehavior<,>) &&
             d.ImplementationType == typeof(LegendsTeamVN.Core.Application.Behaviors.UnitOfWorkBehavior<,>));
         services.Insert(transactionIndex, ServiceDescriptor.Transient(typeof(MediatR.IPipelineBehavior<Features.Ledger.CreateExpense.CreateLedgerExpenseCommand, LegendsTeamVN.Core.Utilities.Results.Result<DTOs.Ledger.Responses.LedgerWriteResponse>>), typeof(Features.Ledger.LedgerLockBehavior<Features.Ledger.CreateExpense.CreateLedgerExpenseCommand>)));

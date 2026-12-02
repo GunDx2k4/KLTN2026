@@ -88,9 +88,7 @@ public class GroupLedger : AggregateRoot<Guid>
         Guid actor;
         if (fee.PaymentMethod == PaymentMethod.BANK_TRANSFER)
         {
-            if (transaction is null || transaction.FeeId != fee.Id || transaction.ProviderTransactionId is null ||
-                transaction.ReconciliationStatus != ReconciliationStatus.MATCHED || transaction.AmountReceived != fee.Amount ||
-                transaction.BankAccountId != fee.QrBankAccountId)
+            if (transaction is null || !transaction.MatchesFeeReceipt(fee))
                 throw new InvalidOperationException("Thiếu bằng chứng ngân hàng khớp khoản thu.");
             actor = transaction.ReconciledBy ?? fee.UserId;
         }
@@ -152,6 +150,27 @@ public class GroupLedger : AggregateRoot<Guid>
         {
             RequestId = requestId, MonthlyContributionId = contribution.Id, CreatedAt = contribution.PaidAt.Value
         }));
+    }
+
+    public static GroupLedger RecordBankExpense(Guid group, Guid actor, BankTransaction transaction,
+        LedgerCategory category, string description, Guid? session, DateTime now)
+    {
+        if (transaction.TransferType != "out" || transaction.ReconciliationStatus != ReconciliationStatus.MATCHED ||
+            !ClubBankOutflow.IsExpenseCategory(category))
+            throw new InvalidOperationException("Giao dịch ngân hàng chưa đủ điều kiện ghi chi.");
+        return Recorded(new GroupLedger(group, actor, TransactionType.OUTFLOW, category, transaction.AmountReceived,
+            description, session) { BankTransactionId = transaction.Id, CreatedAt = now });
+    }
+
+    public bool LinkBankExpense(BankTransaction transaction)
+    {
+        if (BankTransactionId.HasValue || AdvanceId.HasValue || TransactionType != TransactionType.OUTFLOW ||
+            !ClubBankOutflow.IsExpenseCategory(Category) || transaction.TransferType != "out" ||
+            transaction.ReconciliationStatus != ReconciliationStatus.MATCHED ||
+            transaction.AmountReceived != Amount)
+            return false;
+        BankTransactionId = transaction.Id;
+        return true;
     }
 
     private static GroupLedger Recorded(GroupLedger ledger)

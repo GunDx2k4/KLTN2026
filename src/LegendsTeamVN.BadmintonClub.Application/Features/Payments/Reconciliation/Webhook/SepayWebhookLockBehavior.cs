@@ -21,7 +21,12 @@ public sealed class SepayWebhookLockBehavior(IReconciliationLock locks, IService
         if (verified is null) return Result.Failure<SepayWebhookResponse>(Error.Unauthorized("Reconciliation.Unverified", "Webhook chưa được xác thực."));
         var timer = Stopwatch.StartNew();
         var lease = await locks.AcquireAsync(verified.Evidence.ProviderTransactionId, ct);
-        if (lease is null) return SepayWebhookSecurityBehavior.Unavailable();
+        if (lease is null)
+        {
+            logger.LogWarning("Webhook SePay không lấy được khóa giao dịch trong thời gian chờ. BankAccountId={BankAccountId}, ProviderTransactionId={ProviderTransactionId}, TraceId={TraceId}.",
+                request.BankAccountId, verified.Evidence.ProviderTransactionId, Activity.Current?.TraceId.ToString());
+            return SepayWebhookSecurityBehavior.Unavailable();
+        }
         var waitMs = timer.Elapsed.TotalMilliseconds;
         await using (lease)
         {
@@ -32,8 +37,10 @@ public sealed class SepayWebhookLockBehavior(IReconciliationLock locks, IService
                     verified.Evidence.ProviderTransactionId, waitMs, timer.Elapsed.TotalMilliseconds - waitMs);
                 return response;
             }
-            catch (ReconciliationWriteConflictException)
+            catch (ReconciliationWriteConflictException ex)
             {
+                logger.LogWarning(ex, "Webhook SePay gặp xung đột ghi giao dịch. BankAccountId={BankAccountId}, ProviderTransactionId={ProviderTransactionId}, TraceId={TraceId}.",
+                    request.BankAccountId, verified.Evidence.ProviderTransactionId, Activity.Current?.TraceId.ToString());
                 await using var scope = scopes.CreateAsyncScope();
                 var repository = scope.ServiceProvider.GetRequiredService<IReconciliationRepository>();
                 var stored = await repository.FindProviderAsync(verified.Evidence.ProviderTransactionId, verified.CompanyId, ct);

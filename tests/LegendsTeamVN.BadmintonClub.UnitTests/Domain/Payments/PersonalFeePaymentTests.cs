@@ -23,6 +23,28 @@ public sealed class PersonalFeePaymentTests
     }
 
     [Fact]
+    public void PendingCashCanChangeToQrAndBackBeforeTransferIsReported()
+    {
+        var fee = Published();
+        var bank = Bank;
+        Assert.True(fee.RequestCash(Now).IsSuccess);
+        var oldRequest = fee.PaymentRequestId;
+        Assert.True(fee.PrepareBankTransfer(bank, "payload", Now.AddMinutes(1)).IsSuccess);
+        Assert.NotEqual(oldRequest, fee.PaymentRequestId);
+        Assert.Equal(PaymentMethod.BANK_TRANSFER, fee.PaymentMethod);
+        Assert.Equal(bank.BankAccountId, fee.QrBankAccountId);
+        var oldCode = fee.PaymentCode;
+        Assert.True(fee.RequestCash(Now.AddMinutes(2)).IsSuccess);
+        Assert.Equal(PaymentMethod.CASH, fee.PaymentMethod);
+        Assert.Null(fee.QrBankAccountId);
+        Assert.NotEqual(oldCode, fee.PaymentCode);
+        Assert.True(fee.PrepareBankTransfer(bank, "new-payload", Now.AddMinutes(3)).IsSuccess);
+        Assert.NotEqual(oldCode, fee.PaymentCode);
+        Assert.Equal("new-payload", fee.QrCodePayload);
+        Assert.DoesNotContain(fee.PaymentCode, PaymentReconciliationPolicy.ExtractPaymentCodes(oldCode));
+    }
+
+    [Fact]
     public void PreparingAndRetryingPreserveMoneyCodeBankAndRequestIdentity()
     {
         var fee = Published();

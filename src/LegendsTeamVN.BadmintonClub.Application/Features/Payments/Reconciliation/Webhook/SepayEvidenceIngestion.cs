@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using LegendsTeamVN.BadmintonClub.Application.Features.Payments.Outflows;
 using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Application.DependencyInjection.Options;
 using LegendsTeamVN.BadmintonClub.Application.Features.Payments.Advance;
@@ -37,7 +38,8 @@ public sealed class IngestSepayEvidenceCommandHandler(
     TimeProvider clock,
     IOptionsMonitor<ReconciliationOptions> options,
     ILogger<IngestSepayEvidenceCommandHandler> logger,
-    ISessionAdvanceRepository? advances = null)
+    ISessionAdvanceRepository? advances = null,
+    ClubBankOutflowReconciliation? outflows = null)
     : ICommandHandler<IngestSepayEvidenceCommand, SepayEvidenceIngestionOutcome>
 {
     public async Task<Result<SepayEvidenceIngestionOutcome>> Handle(IngestSepayEvidenceCommand request, CancellationToken ct)
@@ -56,6 +58,7 @@ public sealed class IngestSepayEvidenceCommandHandler(
         return await SepayEvidenceIngestion.IngestAsync(
             repository,
             advances,
+            outflows,
             clock,
             logger,
             bank,
@@ -110,6 +113,7 @@ internal static class SepayEvidenceIngestion
     public static async Task<Result<SepayEvidenceIngestionOutcome>> IngestAsync(
         IReconciliationRepository repository,
         ISessionAdvanceRepository? advances,
+        ClubBankOutflowReconciliation? outflows,
         TimeProvider clock,
         ILogger logger,
         GroupBankAccount bank,
@@ -132,13 +136,18 @@ internal static class SepayEvidenceIngestion
             return Result.Failure<SepayEvidenceIngestionOutcome>(Error.Conflict("Reconciliation.EvidenceCollision", "Định danh giao dịch đã có bằng chứng khác."));
         }
 
-        if (evidence.IsOutgoing) return Result.Success(SepayEvidenceIngestionOutcome.OutgoingSkipped);
+        if (evidence.IsOutgoing && (outflows is null || !await outflows.IsEnabledAsync(bank, companyId, expectedGateway, evidence.TransactionTime, ct)))
+            return Result.Success(SepayEvidenceIngestionOutcome.OutgoingSkipped);
 
         var transaction = BankTransaction.Receive(bank.Id, evidence, companyId);
         IReadOnlyList<BankTransaction> collisions = evidence.ReferenceCode is null ? [] : await repository.FindReferenceAsync(evidence.ReferenceCode, ct);
         if (transaction.HasReferenceCollision(collisions))
         {
             transaction.RequireManualCheck("REFERENCE_COLLISION");
+        }
+        else if (evidence.IsOutgoing)
+        {
+            await outflows!.MatchAsync(bank, transaction, clock.GetUtcNow().UtcDateTime, ct);
         }
         else
         {
@@ -199,7 +208,7 @@ internal static class SepayEvidenceIngestion
             }
         }
 
-        if (transaction.ReconciliationStatus == ReconciliationStatus.MANUAL_CHECK)
+        if (!evidence.IsOutgoing && transaction.ReconciliationStatus == ReconciliationStatus.MANUAL_CHECK)
             transaction.RequestManualReview(bank.GroupId, clock.GetUtcNow().UtcDateTime);
         repository.AddTransaction(transaction);
         return Result.Success(transaction.ReconciliationStatus == ReconciliationStatus.MATCHED

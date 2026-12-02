@@ -21,7 +21,7 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
 {
     private readonly IDataProtector secrets = protection.CreateProtector("SePay.Secrets.v1");
     private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
-    private const string Scopes = "bank-account:read webhook:read webhook:write webhook:delete transaction:read";
+    private const string Scopes = "company bank-account:read webhook:read webhook:write webhook:delete transaction:read";
     private sealed record AuthorizationState(Guid GroupId, Guid Actor, Guid BankAccountId, Guid Revision,
         bool ReturnToMobileApp = false);
     private sealed record PendingAuthorization(AuthorizationState Authorization, long CompanyId, SepayTokens Tokens);
@@ -84,7 +84,7 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
         return (await repository.ListConnectionsAsync(groupId, ct)).Select(x => new SepayConnectionResponse(x.Id, x.BankAccountId,
             x.Status, x.CompanyId, x.Gateway, x.ConnectedAt, app?.Enabled == true,
             operations.CurrentValue.Enabled && operations.CurrentValue.WritesEnabled,
-            x.LastSyncedAt, x.LastSyncStatus, x.LastSyncError, x.LastSyncedTransactionsCount)).ToArray();
+            x.LastSyncedAt, x.LastSyncStatus, x.LastSyncError, x.LastSyncedTransactionsCount, x.OutflowEnabledAt)).ToArray();
     }
 
     public async Task<SepayCallbackResponse> CallbackAsync(string state, string? code, string? error, CancellationToken ct)
@@ -196,9 +196,13 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
         Locked("club:" + groupId, async token =>
         {
             var bank = await Bank(groupId, actor, token);
-            var connection = await OwnedConnection(bank, actor, token);
             var app = await ReadyApplication(token);
-            if (connection.Status == "CONNECTED") return Connection(bank, connection, app);
+            if (await repository.GetConnectionAsync(bank.Id, token) is { Status: "CONNECTED" } connected)
+            {
+                await UpgradeWebhookAsync(bank, connected, app, actor, token);
+                return Connection(bank, connected, app);
+            }
+            var connection = await OwnedConnection(bank, actor, token);
             if (connection.Status != "PROVISIONING" || connection.ProviderBankAccountId is not long bankId)
                 throw Failure("SelectBankRequired", "Cần chọn tài khoản ngân hàng trước.");
             if (app.Revision != connection.ApplicationRevision) throw Failure("ConfigurationChanged", "Cấu hình ứng dụng đã thay đổi. Hãy ngắt kết nối và cấp quyền lại.");
@@ -209,13 +213,65 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
             long webhookId;
             if (existing.Count == 0) webhookId = await provider.CreateWebhookAsync(access, bankId, url, secret, token);
             else if (existing.Count == 1 && existing[0] is { Active: true, Authentication: "HMAC_SHA256" } found &&
-                found.BankAccountId == bankId && FixedEquals(found.Secret, secret)) webhookId = found.Id;
-            else throw Failure("WebhookConflict", "Webhook hiện có không khớp kết nối. Chưa kích hoạt; cần kiểm tra trên SePay.");
+                found.BankAccountId == bankId && FixedEquals(found.Secret, secret))
+            {
+                webhookId = found.Id;
+                await provider.SetAllWebhookEventsAsync(access, webhookId, token, bankId);
+            }
+            else
+            {
+                LogWebhookConflict("provisioning", groupId, existing, bankId, secret, null);
+                throw Failure("WebhookConflict", "Webhook hiện có không khớp kết nối. Chưa kích hoạt; cần kiểm tra trên SePay.");
+            }
             await Manager(groupId, actor, token);
-            connection.Connect(webhookId, Now);
+            var connectedAt = Now;
+            connection.Connect(webhookId, connectedAt);
+            connection.EnableOutflows(webhookId, connectedAt);
             await repository.SaveAsync(token);
             return Connection(bank, connection, app);
         }, ct);
+
+    private async Task UpgradeWebhookAsync(GroupBankAccount bank, ClubSepayConnection connection,
+        SepayApplicationSettings app, Guid actor, CancellationToken token)
+    {
+        if (connection is not { ProviderWebhookId: long webhookId, ProviderBankAccountId: long bankId })
+            throw Failure("NotConnected", "Hãy kết nối SePay trước.");
+        if (app.Revision != connection.ApplicationRevision)
+            throw Failure("ConfigurationChanged", "Cấu hình SePay đã thay đổi.");
+        var access = await Access(connection, token);
+        var url = app.PublicApiBaseUrl + "/api/v1/webhooks/sepay/" + bank.Id + "?connectionId=" + connection.Id;
+        var secret = Unprotect(connection.ProtectedWebhookSecret);
+        var hooks = (await provider.WebhooksAsync(access, url, token))
+            .Concat(await provider.WebhooksAsync(access, url + "&delivery=all", token)).ToArray();
+        bool Owns(SepayRemoteWebhook hook) => hook.Active && hook.Authentication == "HMAC_SHA256" &&
+            hook.BankAccountId == bankId && FixedEquals(hook.Secret, secret);
+
+        if (hooks.Length > 1 || hooks.Any(hook => hook.Id != webhookId || !Owns(hook)))
+        {
+            LogWebhookConflict("connected", bank.GroupId, hooks, bankId, secret, webhookId);
+            throw Failure("WebhookConflict", "Webhook hiện có không khớp kết nối.");
+        }
+        if (hooks.Length != 1)
+        {
+            LogWebhookConflict("connected", bank.GroupId, hooks, bankId, secret, webhookId);
+            throw Failure("WebhookConflict", "Không tìm thấy webhook hiện có để cập nhật.");
+        }
+        await provider.SetAllWebhookEventsAsync(access, webhookId, token, bankId);
+        await Manager(bank.GroupId, actor, token);
+        connection.EnableOutflows(webhookId, Now);
+        await repository.SaveAsync(token);
+    }
+
+    private void LogWebhookConflict(string stage, Guid groupId, IReadOnlyList<SepayRemoteWebhook> hooks,
+        long bankId, string secret, long? webhookId)
+    {
+        logger.LogWarning("SePay webhook không khớp. GroupId={GroupId}, Stage={Stage}, Count={Count}, ExpectedWebhookId={ExpectedWebhookId}.",
+            groupId, stage, hooks.Count, webhookId);
+        foreach (var hook in hooks)
+            logger.LogWarning("SePay webhook kiểm tra. GroupId={GroupId}, WebhookId={WebhookId}, Active={Active}, AuthHmac={AuthHmac}, BankMatches={BankMatches}, BankIdAvailable={BankIdAvailable}, SecretMatches={SecretMatches}, SecretAvailable={SecretAvailable}, BankMode={BankMode}.",
+                groupId, hook.Id, hook.Active, hook.Authentication == "HMAC_SHA256", hook.BankAccountId == bankId,
+                hook.BankAccountId > 0, FixedEquals(hook.Secret, secret), !string.IsNullOrEmpty(hook.Secret), hook.BankMode);
+    }
 
     public Task<SepayConnectionResponse> DisconnectAsync(Guid groupId, Guid actor, Guid? connectionId, CancellationToken ct) =>
         Locked("club:" + groupId, async token =>
@@ -245,9 +301,13 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
             {
                 var url = app.PublicApiBaseUrl + "/api/v1/webhooks/sepay/" + bank.Id + "?connectionId=" + connection.Id;
                 var webhooks = await provider.WebhooksAsync(access, url, token);
+                if (webhooks.Count > 1)
+                    throw Failure("WebhookConflict", "Có nhiều webhook trùng địa chỉ, cần kiểm tra trên SePay trước khi hủy.");
                 foreach (var webhook in webhooks)
                 {
-                    if (webhook.BankAccountId != connection.ProviderBankAccountId || !FixedEquals(webhook.Secret, Unprotect(connection.ProtectedWebhookSecret)))
+                    if (webhook.Authentication != "HMAC_SHA256" ||
+                        webhook.BankAccountId > 0 && webhook.BankAccountId != connection.ProviderBankAccountId ||
+                        !string.IsNullOrEmpty(webhook.Secret) && !FixedEquals(webhook.Secret, Unprotect(connection.ProtectedWebhookSecret)))
                         throw Failure("WebhookConflict", "Chưa xác minh được webhook để ngắt kết nối.");
                     await provider.DeleteWebhookAsync(access, webhook.Id, token);
                 }
@@ -266,6 +326,19 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
     }
 
     internal Task<string> GetAccessTokenAsync(ClubSepayConnection connection, CancellationToken ct) => Access(connection, ct);
+
+    internal async Task<string> RefreshAccessTokenAsync(ClubSepayConnection connection, CancellationToken ct)
+    {
+        if (connection.Status == "DISCONNECTED") throw Failure("Disconnected", "Kết nối đã ngắt.");
+        var tokens = JsonSerializer.Deserialize<SepayTokens>(Unprotect(connection.ProtectedTokens))
+            ?? throw Failure("AuthorizationRequired", "Cần cấp quyền lại.");
+        var app = await repository.GetApplicationAsync(ct)
+            ?? throw Failure("ApplicationUnavailable", "Ứng dụng chưa được cấu hình.");
+        var refreshed = await provider.RefreshAsync(app.ClientId, Unprotect(app.ProtectedClientSecret), tokens.RefreshToken, ct);
+        connection.RefreshTokens(Protect(JsonSerializer.Serialize(refreshed)));
+        await repository.SaveAsync(ct);
+        return refreshed.AccessToken;
+    }
 
     private async Task<string> Access(ClubSepayConnection connection, CancellationToken ct)
     {
@@ -314,7 +387,7 @@ public sealed class SepaySetupService(ISepaySetupRepository repository, IPayment
     private SepayConnectionResponse Connection(GroupBankAccount? bank, ClubSepayConnection? connection, SepayApplicationSettings? app) =>
         new(connection?.Id, bank?.Id, bank is null ? "BANK_REQUIRED" : connection?.Status ?? "DISCONNECTED", connection?.CompanyId,
             connection?.Gateway, connection?.ConnectedAt, app?.Enabled == true, operations.CurrentValue.Enabled && operations.CurrentValue.WritesEnabled,
-            connection?.LastSyncedAt, connection?.LastSyncStatus, connection?.LastSyncError, connection?.LastSyncedTransactionsCount ?? 0);
+            connection?.LastSyncedAt, connection?.LastSyncStatus, connection?.LastSyncError, connection?.LastSyncedTransactionsCount ?? 0, connection?.OutflowEnabledAt);
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private string Protect(string value) => secrets.Protect(value);
     private string Unprotect(string value)

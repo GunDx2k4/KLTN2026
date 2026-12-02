@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using LegendsTeamVN.BadmintonClub.Application.Features.Payments.Outflows;
 using Microsoft.OpenApi.Models;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using LegendsTeamVN.BadmintonClub.Application.DTOs.Ledger.Requests;
@@ -50,6 +51,24 @@ public sealed class LedgerEndpoint : EndpointGroupBase
                     extensions: new Dictionary<string, object?> { ["code"] = "Ledger.GroupContextMismatch" });
             return await next(context);
         });
+        var outflows = group.MapGroup("").RequireGroupPermission(GroupPermissions.Finance.LedgerManage);
+        outflows.MapPost("outflows", async (Guid clubId, OutflowRequest body, ISender sender, CancellationToken ct) =>
+            Respond(await sender.Send(new CreateClubBankOutflowCommand(clubId, body), ct)));
+        outflows.MapGet("outflows", async (Guid clubId, ISender sender, int page = 1, CancellationToken ct = default) =>
+            Respond(await sender.Send(new ListClubBankOutflowsQuery(clubId, page), ct)));
+        outflows.MapGet("outflows/{id:guid}", async (Guid clubId, Guid id, ISender sender, CancellationToken ct) =>
+            Respond(await sender.Send(new GetClubBankOutflowQuery(clubId, id), ct)));
+        outflows.MapPost("outflows/{id:guid}/report", async (Guid clubId, Guid id, OutflowTransferReport body, ISender sender, CancellationToken ct) =>
+            Respond(await sender.Send(new ReportClubBankOutflowCommand(clubId, id, body), ct)));
+        outflows.MapPost("outflows/{id:guid}/cancel", async (Guid clubId, Guid id, ISender sender, CancellationToken ct) =>
+            Respond(await sender.Send(new CancelClubBankOutflowCommand(clubId, id), ct)));
+        outflows.MapGet("outflow-reconciliations", async (Guid clubId, ISender sender, int page = 1, CancellationToken ct = default) =>
+            Respond(await sender.Send(new ListClubBankOutflowReconciliationsQuery(clubId, page), ct)));
+        outflows.MapGet("outflow-reconciliations/{id:guid}", async (Guid clubId, Guid id, ISender sender, CancellationToken ct) =>
+            Respond(await sender.Send(new GetClubBankOutflowReconciliationQuery(clubId, id), ct)));
+        outflows.MapPost("outflow-reconciliations/{id:guid}/confirm",
+            async (Guid clubId, Guid id, OutflowConfirmation body, ISender sender, CancellationToken ct) =>
+                Respond(await sender.Send(new ConfirmClubBankOutflowCommand(clubId, id, body), ct)));
         group.MapPost("transactions", CreateExpense).RequireGroupPermission(GroupPermissions.Finance.LedgerManage)
             .WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).Produces<LedgerWriteResponse>(200).ProducesProblem(400).ProducesProblem(403).ProducesProblem(409).ProducesProblem(413).ProducesProblem(415).ProducesProblem(503).WithName("CreateLedgerExpense");
         group.MapPost("monthly-contributions", IssueMonth).RequireGroupPermission(GroupPermissions.Finance.LedgerManage).Produces<LedgerWriteResponse>(200).ProducesProblem(400).ProducesProblem(403).ProducesProblem(409).ProducesProblem(503).WithName("IssueMonthlyContribution");
