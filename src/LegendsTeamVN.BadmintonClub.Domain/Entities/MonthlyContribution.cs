@@ -44,9 +44,12 @@ public class MonthlyContribution : AggregateRoot<Guid>
             return Unsupported("Chỉ hỗ trợ hội viên tháng đang hoạt động.");
         var start = TimeZoneInfo.ConvertTimeToUtc(month.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified),
             TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh"));
-        if (member.JoinedAt.Kind != DateTimeKind.Utc || member.JoinedAt > start || !member.MonthlyMembershipSince.HasValue ||
-            member.MonthlyMembershipSince.Value.Kind != DateTimeKind.Utc || member.MonthlyMembershipSince > start)
-            return Unsupported("Chưa đủ dữ liệu xác nhận tư cách hội viên tháng trong toàn kỳ.");
+        if (member.JoinedAt.Kind != DateTimeKind.Utc ||
+            member.MonthlyMembershipSince is not DateTime membershipSince ||
+            membershipSince.Kind != DateTimeKind.Utc)
+            return Unsupported("Hồ sơ thiếu ngày gia nhập CLB hoặc ngày bắt đầu làm hội viên tháng hợp lệ.");
+        if (member.JoinedAt > start || membershipSince > start)
+            return Unsupported("Thành viên bắt đầu gói tháng sau đầu kỳ. Trong thời gian chờ kỳ tiếp theo, phí buổi chơi vẫn tính theo gói ngày. Có thể lập khoản thu tháng từ kỳ tiếp theo.");
         return Result.Success();
     }
 

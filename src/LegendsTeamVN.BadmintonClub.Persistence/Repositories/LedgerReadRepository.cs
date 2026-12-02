@@ -171,6 +171,15 @@ public sealed class LedgerReadRepository(BadmintonDbContext db, TimeProvider clo
         await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var query = db.GroupMembers.AsNoTracking().Where(m => m.GroupId == clubId && !m.IsDeleted && m.Status == ClubMemberStatus.ACTIVE &&
             m.MemberType == "MONTHLY" && !m.User.IsDeleted && m.User.IsActive);
+        if (filter.MidMonthMembersOnly)
+        {
+            query = from member in query
+                    where member.MonthlyMembershipSince.HasValue
+                    let vietnamStart = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+                        member.MonthlyMembershipSince!.Value, "Asia/Ho_Chi_Minh")
+                    where vietnamStart.Day > 1 || vietnamStart > vietnamStart.Date
+                    select member;
+        }
         if (!string.IsNullOrWhiteSpace(filter.Search)) query = query.Where(m => m.User.FullName.Contains(filter.Search));
         var count = await query.CountAsync(ct);
         var members = await query.OrderBy(m => m.UserId).Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
@@ -201,7 +210,8 @@ public sealed class LedgerReadRepository(BadmintonDbContext db, TimeProvider clo
                 blockedByFirstFee ? "Cần xử lý nghĩa vụ hội viên tháng chưa thu trước khi lập kỳ mới." : !payable ? "Chưa có biểu phí tháng hợp lệ." :
                 obligation?.Status == MonthlyContributionStatus.PAID ? "Nghĩa vụ tháng đã được thanh toán." : null;
             return new MonthlyContributionCandidateResponse(m.Member.UserId, m.FullName, month, m.Member.MonthlyExpiryDate,
-                obligation?.Id, obligation?.Status.ToString() ?? "NOT_ISSUED", amount, canIssue, canCollect, reason);
+                obligation?.Id, obligation?.Status.ToString() ?? "NOT_ISSUED", amount, canIssue, canCollect,
+                reason, m.Member.MonthlyMembershipSince);
         }).ToArray();
         await snapshot.CommitAsync(ct);
         return new(rows, count, filter.Page, filter.PageSize);
