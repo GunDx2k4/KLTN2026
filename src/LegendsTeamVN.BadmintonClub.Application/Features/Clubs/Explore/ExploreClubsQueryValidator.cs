@@ -6,9 +6,12 @@ public sealed class ExploreClubsQueryValidator : AbstractValidator<ExploreClubsQ
 {
     public ExploreClubsQueryValidator()
     {
-        RuleFor(x => x.RadiusKm)
-            .GreaterThan(0).WithMessage("Bán kính tìm kiếm phải lớn hơn 0.")
-            .LessThanOrEqualTo(100).WithMessage("Bán kính tìm kiếm tối đa là 100km.");
+        When(x => x.RadiusKm.HasValue, () =>
+        {
+            RuleFor(x => x.RadiusKm)
+                .GreaterThan(0).WithMessage("Bán kính tìm kiếm phải lớn hơn 0.")
+                .LessThanOrEqualTo(100).WithMessage("Bán kính tìm kiếm tối đa là 100km.");
+        });
 
         When(x => x.Latitude.HasValue || x.Longitude.HasValue, () =>
         {

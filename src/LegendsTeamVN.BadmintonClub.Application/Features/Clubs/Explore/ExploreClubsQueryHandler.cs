@@ -53,7 +53,7 @@ public sealed class ExploreClubsQueryHandler(IClubRepository clubRepository)
                     (double)c.Lng.Value
                 );
 
-                if (distanceKm > request.RadiusKm)
+                if (request.RadiusKm.HasValue && distanceKm > request.RadiusKm.Value)
                 {
                     continue;
                 }

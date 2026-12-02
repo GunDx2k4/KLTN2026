@@ -222,7 +222,7 @@ public class ClubEndpoint : EndpointGroupBase
         ISender sender,
         CancellationToken cancellationToken)
     {
-        var query = new ExploreClubsQuery(latitude, longitude, radiusKm ?? 10, skillLevel, isRecruiting, searchTerm);
+        var query = new ExploreClubsQuery(latitude, longitude, radiusKm, skillLevel, isRecruiting, searchTerm);
         var result = await sender.Send(query, cancellationToken);
         return result.Match(onSuccess: clubs => Results.Ok(clubs));
     }

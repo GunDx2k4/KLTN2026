@@ -66,4 +66,45 @@ public class ExploreClubsDistanceTests
         // Group B ngoài bán kính 5km phải bị lọc bỏ
         result.Value.Should().NotContain(c => c.Id == groupB.Id);
     }
+
+    [Fact]
+    public async Task Handle_WhenRadiusIsNull_ShouldReturnAllActiveClubsWithDistance()
+    {
+        using var dbContext = TestDbContextFactory.Create();
+        var clubRepo = new ClubRepository(dbContext);
+        var handler = new ExploreClubsQueryHandler(clubRepo);
+
+        var groupA = new ClubGroup(
+            groupName: "CLB Cầu Lông Ba Đình (Group A)",
+            lat: 21.0350m,
+            lng: 105.8500m,
+            isActive: true,
+            code: "GRP_A"
+        );
+
+        var groupB = new ClubGroup(
+            groupName: "CLB Ngoại Thành (Group B)",
+            lat: 20.5000m,
+            lng: 105.0000m,
+            isActive: true,
+            code: "GRP_B"
+        );
+
+        dbContext.ClubGroups.AddRange(groupA, groupB);
+        await dbContext.SaveChangesAsync();
+
+        var query = new ExploreClubsQuery(
+            Latitude: 21.0285,
+            Longitude: 105.8542,
+            RadiusKm: null
+        );
+
+        var result = await handler.Handle(query, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().NotBeNull();
+        result.Value.Should().Contain(c => c.Id == groupA.Id);
+        result.Value.Should().Contain(c => c.Id == groupB.Id);
+        result.Value!.First(c => c.Id == groupB.Id).DistanceKm.Should().BeGreaterThan(50);
+    }
 }

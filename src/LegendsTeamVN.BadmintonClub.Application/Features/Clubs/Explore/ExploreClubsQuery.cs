@@ -7,7 +7,7 @@ namespace LegendsTeamVN.BadmintonClub.Application.Features.Clubs.Explore;
 public sealed record ExploreClubsQuery(
     double? Latitude,
     double? Longitude,
-    double RadiusKm = 10,
+    double? RadiusKm = null,
     SkillLevel? SkillLevel = null,
     bool? IsRecruiting = null,
     string? SearchTerm = null
