@@ -421,6 +421,27 @@ public sealed class MonthlyMembershipPostgresHttpTests
         Assert.False(hostDailyDetails.IsMonthlyMember);
         Assert.True(hostDailyDetails.IsDowngradeRequest);
         Assert.Equal("Approved", hostDailyDetails.Status);
+        Login(first);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(v2 + $"/members/{first}/upgrade",
+            new ClubEndpoint.MonthlyUpgradeAction(null, true, null))).StatusCode);
+        var withdrawnRequest = await client.PostAsync(v2 + "/requests", null);
+        Assert.True(withdrawnRequest.IsSuccessStatusCode, await withdrawnRequest.Content.ReadAsStringAsync());
+        var withdrawnId = await withdrawnRequest.Content.ReadFromJsonAsync<Guid>();
+        Assert.True((await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + "/conditions"))!.CanWithdrawUpgrade);
+        Login(host);
+        Assert.False((await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + $"/requests/{withdrawnId}"))!.CanWithdrawUpgrade);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync(v2 + $"/requests/{withdrawnId}")).StatusCode);
+        Login(first);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync(v2 + $"/requests/{withdrawnId}")).StatusCode);
+        var withdrawnDetails = (await client.GetFromJsonAsync<MonthlyUpgradeConditions>(v2 + "/conditions"))!;
+        Assert.Equal("Withdrawn", withdrawnDetails.Status);
+        Assert.False(withdrawnDetails.IsMonthlyMember);
+        Assert.False(withdrawnDetails.CanWithdrawUpgrade);
+        Login(host);
+        Assert.DoesNotContain((await client.GetFromJsonAsync<MonthlyUpgradeQueue>(v2 + "/requests"))!.Items,
+            item => item.RequestId == withdrawnId);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(v2 + $"/members/{first}/upgrade",
+            new ClubEndpoint.MonthlyUpgradeAction(withdrawnId, true, null))).StatusCode);
         if (Environment.GetEnvironmentVariable("MONTHLY_V2_FLUTTER_HANDOFF") is { Length: > 0 } handoff)
         {
             Assert.Equal("wave1test_v2", settings.Database);

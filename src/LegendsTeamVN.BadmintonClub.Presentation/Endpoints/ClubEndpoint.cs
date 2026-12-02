@@ -105,6 +105,8 @@ public class ClubEndpoint : EndpointGroupBase
             (await sender.Send(new ReadMonthlyUpgradeConditionsQuery(id, null, requestId), ct)).Match(onSuccess: data => Results.Ok(data)));
         upgradesV2.MapPost("requests", async (Guid id, bool? downgrade, ISender sender, CancellationToken ct) =>
             (await sender.Send(new SubmitMonthlyUpgradeCommand(id, downgrade == true), ct)).Match(onSuccess: data => Results.Ok(data)));
+        upgradesV2.MapDelete("requests/{requestId:guid}", async (Guid id, Guid requestId, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new WithdrawMonthlyUpgradeCommand(id, requestId), ct)).Match(onSuccess: data => Results.Ok(data)));
         upgradesV2.MapPost("members/{userId:guid}/upgrade", async (Guid id, Guid userId, MonthlyUpgradeAction input, ISender sender, CancellationToken ct) =>
             (await sender.Send(new ReviewMonthlyUpgradeCommand(id, userId, input.RequestId, input.Approve, input.Reason, input.Downgrade), ct))
                 .Match(onSuccess: data => Results.Ok(data)));

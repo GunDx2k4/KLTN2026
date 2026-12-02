@@ -9,6 +9,48 @@ public sealed class MonthlyContributionTests
     private static readonly DateTime Now = new(2026, 11, 15, 8, 0, 0, DateTimeKind.Utc);
     private static readonly DateOnly Month = new(2026, 11, 1);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithdrawDowngradePreservesMonthlyMembershipAndRejectsStaleApproval(bool previouslyUpgraded)
+    {
+        var member = new GroupMember(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), previouslyUpgraded ? "DAILY" : "MONTHLY");
+        if (previouslyUpgraded)
+            Assert.True(member.ApproveMonthlyUpgrade(null, Guid.NewGuid(), Now).IsSuccess);
+        Assert.True(member.RequestMonthlyDowngrade(Now).IsSuccess);
+        var request = member.MonthlyUpgradeRequestId!.Value;
+        Assert.True(member.CanWithdrawMonthlyUpgrade(request));
+        Assert.True(member.WithdrawMonthlyUpgrade(request, Now).IsSuccess);
+        Assert.True(member.WithdrawMonthlyUpgrade(request, Now).IsSuccess);
+        Assert.Equal("MONTHLY", member.MemberType);
+        Assert.Equal(previouslyUpgraded, member.HasApprovedMonthlyUpgrade());
+        Assert.True(member.ApproveMonthlyDowngrade(request, Guid.NewGuid(), Now).IsFailure);
+        Assert.True(member.RequestMonthlyDowngrade(Now).IsSuccess);
+        Assert.NotEqual(request, member.MonthlyUpgradeRequestId);
+    }
+
+    [Fact]
+    public void WithdrawnUpgradeCannotBeApprovedAndCanBeRequestedAgain()
+    {
+        var member = new GroupMember(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "DAILY");
+        Assert.True(member.RequestMonthlyUpgrade(Now).IsSuccess);
+        var requestId = member.MonthlyUpgradeRequestId!.Value;
+        Assert.True(member.CanWithdrawMonthlyUpgrade(requestId));
+        Assert.True(member.WithdrawMonthlyUpgrade(requestId, Now).IsSuccess);
+        Assert.True(member.WithdrawMonthlyUpgrade(requestId, Now).IsSuccess);
+        Assert.Equal(MonthlyUpgradeDecision.Withdrawn, member.MonthlyUpgradeStatus);
+        Assert.Equal("DAILY", member.MemberType);
+        Assert.True(member.ApproveMonthlyUpgrade(requestId, Guid.NewGuid(), Now).IsFailure);
+
+        Assert.True(member.RequestMonthlyUpgrade(Now).IsSuccess);
+        var replacement = member.MonthlyUpgradeRequestId!.Value;
+        Assert.NotEqual(requestId, replacement);
+        Assert.True(member.WithdrawMonthlyUpgrade(requestId, Now).IsFailure);
+        Assert.True(member.ApproveMonthlyUpgrade(replacement, Guid.NewGuid(), Now).IsSuccess);
+        Assert.True(member.WithdrawMonthlyUpgrade(replacement, Now).IsFailure);
+        Assert.Equal("MONTHLY", member.MemberType);
+    }
+
     [Fact]
     public void IssueSnapshotsPriceAndDoesNotRenewOrCreateMoney()
     {

@@ -2,6 +2,7 @@ using System.Text.Json;
 using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Application.Features.Clubs.MonthlyMembership;
 using LegendsTeamVN.BadmintonClub.Domain.Constants;
+using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,7 +48,8 @@ public sealed class MonthlyMembershipNotificationWorker(IServiceScopeFactory sco
             {
                 authorized = await CanReceiveResult(repository, push, member?.Id, timeout.Token);
             }
-            if (authorized && member is not null)
+            if (authorized && member is not null && member.MonthlyUpgradeStatus is not
+                (MonthlyUpgradeDecision.Withdrawn or MonthlyUpgradeDecision.DowngradeWithdrawn or MonthlyUpgradeDecision.DowngradeWithdrawnAfterUpgrade))
             {
                 var tokens = await services.GetRequiredService<IDeviceRepository>().GetActiveTokensAsync(push.RecipientId, timeout.Token);
                 var data = new Dictionary<string, string> { ["type"] = "MONTHLY_MEMBERSHIP", ["groupId"] = push.GroupId.ToString(),
