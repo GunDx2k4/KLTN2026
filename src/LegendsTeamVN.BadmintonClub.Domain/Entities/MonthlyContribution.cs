@@ -49,7 +49,7 @@ public class MonthlyContribution : AggregateRoot<Guid>
             membershipSince.Kind != DateTimeKind.Utc)
             return Unsupported("Hồ sơ thiếu ngày gia nhập CLB hoặc ngày bắt đầu làm hội viên tháng hợp lệ.");
         if (member.JoinedAt > start || membershipSince > start)
-            return Unsupported("Thành viên chưa là hội viên tháng từ đầu kỳ này. Có thể lập khoản thu từ kỳ tiếp theo.");
+            return Unsupported("Thành viên bắt đầu gói tháng sau đầu kỳ. Trong thời gian chờ kỳ tiếp theo, phí buổi chơi vẫn tính theo gói ngày. Có thể lập khoản thu tháng từ kỳ tiếp theo.");
         return Result.Success();
     }
 
