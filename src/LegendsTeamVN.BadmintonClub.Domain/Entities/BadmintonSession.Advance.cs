@@ -13,10 +13,14 @@ public partial class BadmintonSession
     public Result ConfigureAdvance(bool enabled, decimal? amount, GroupFeeRule? rule)
     {
         if (!enabled && AdvancePayments.Any()) return Result.Failure(Error.Conflict("Advance.ConfigInUse", "Buổi đã có khoản ứng. Hãy giữ cấu hình đến khi chốt buổi."));
-        if (enabled && (rule is null || rule.FeeMode == FeeMode.DYNAMIC && (!amount.HasValue || !ValidAdvanceAmount(amount.Value))))
-            return Result.Failure(Error.Validation("Advance.InvalidAmount", "Cần biểu phí và số tiền ứng hợp lệ cho chế độ chia theo thực tế."));
+        var keepLegacyFixedAmount = AdvanceEnabled && AdvanceAmount is null && amount is null && rule?.FeeMode == FeeMode.FIXED;
+        if (enabled && (rule is null || !keepLegacyFixedAmount &&
+                (!amount.HasValue || !ValidAdvanceAmount(amount.Value))))
+            return Result.Failure(Error.Validation("Advance.InvalidAmount", "Cần biểu phí và số tiền đặt cọc hợp lệ."));
+        if (enabled && amount != AdvanceAmount && AdvancePayments.Any(a => !a.IsDeleted))
+            return Result.Failure(Error.Conflict("Advance.ConfigInUse", "Buổi đã có khoản ứng nên chưa thể đổi số tiền đặt cọc."));
         AdvanceEnabled = enabled;
-        AdvanceAmount = rule?.FeeMode == FeeMode.DYNAMIC && enabled ? amount : null;
+        AdvanceAmount = enabled ? amount : null;
         return Result.Success();
     }
 
@@ -27,8 +31,18 @@ public partial class BadmintonSession
         b.UserId == user && !b.IsDeleted && b.RecruitmentId == null &&
         b.Status is BookingStatus.CONFIRMED or BookingStatus.CHECKED_IN);
 
+    public bool RequiresBookingDeposit(SessionBooking booking) =>
+        AdvanceEnabled && AdvanceAmount.HasValue && booking.RecruitmentId is null &&
+        booking.Status is BookingStatus.CONFIRMED or BookingStatus.NO_SHOW &&
+        !AdvancePayments.Any(a => !a.IsDeleted && a.UserId == booking.UserId && a.Status == SessionAdvanceStatus.RECEIVED);
+
+    public bool HasReturnedDeposit(Guid user) =>
+        AdvancePayments.Any(a => !a.IsDeleted && a.UserId == user &&
+            a.Status is SessionAdvanceStatus.REFUND_PENDING or SessionAdvanceStatus.REFUNDED);
+
     public decimal QuoteAdvance(GroupFeeRule rule, GroupMember member, short gender)
     {
+        if (AdvanceAmount is decimal amount) return amount;
         if (member.MemberType == "MONTHLY" && member.MonthlyExpiryDate >= StartTime && rule.FeeMode == FeeMode.FIXED)
             return 0m;
         if (rule.FeeMode == FeeMode.DYNAMIC) return AdvanceAmount.GetValueOrDefault();

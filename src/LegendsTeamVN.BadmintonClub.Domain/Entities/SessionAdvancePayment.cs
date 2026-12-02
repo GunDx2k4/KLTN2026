@@ -52,6 +52,8 @@ public class SessionAdvancePayment : AggregateRoot<Guid>
     }
 
     public bool Received => IncomingTransactionId.HasValue;
+    public bool CanAllocate => !RefundOperatorId.HasValue &&
+        Status is SessionAdvanceStatus.RECEIVED or SessionAdvanceStatus.APPLIED or SessionAdvanceStatus.REFUND_PENDING;
 
     public bool ReportTransfer()
     {
@@ -98,6 +100,13 @@ public class SessionAdvancePayment : AggregateRoot<Guid>
         if (Status == SessionAdvanceStatus.RECEIVED) Allocate(0, reason, now);
     }
 
+    public bool CanReopen => Status == SessionAdvanceStatus.CLOSED && !Received && !ReviewTransactionId.HasValue;
+
+    public void Reopen()
+    {
+        if (CanReopen) Status = SessionAdvanceStatus.OPEN;
+    }
+
     public void MarkPublishedCancellation()
     {
         if (AppliedAmount > 0)
@@ -106,13 +115,16 @@ public class SessionAdvancePayment : AggregateRoot<Guid>
 
     public void Allocate(decimal gross, string reason, DateTime now)
     {
-        if (Status != SessionAdvanceStatus.RECEIVED) return;
-        AppliedAmount = Math.Min(gross, ReceivedAmount);
-        RefundDue = HeldAmount = ReceivedAmount - AppliedAmount;
+        if (!CanAllocate) return;
+        var applied = Math.Min(gross, ReceivedAmount);
+        var refund = ReceivedAmount - applied;
+        if (Status != SessionAdvanceStatus.RECEIVED && AppliedAmount == applied && RefundDue == refund) return;
+        AppliedAmount = applied;
+        RefundDue = HeldAmount = refund;
         Status = RefundDue > 0 ? SessionAdvanceStatus.REFUND_PENDING : SessionAdvanceStatus.APPLIED;
+        RefundReason = RefundDue > 0 ? reason : null;
         if (RefundDue > 0)
         {
-            RefundReason = reason;
             RaiseDomainEvent(new SessionAdvanceChangedDomainEvent(this, now));
         }
     }
@@ -137,6 +149,14 @@ public class SessionAdvancePayment : AggregateRoot<Guid>
             RefundOperatorId is Guid other && other != actor)
             return Conflict("Khoản hoàn chưa đủ thông tin hoặc đang do người khác xử lý.");
         RefundOperatorId = actor;
+        return Result.Success();
+    }
+
+    public Result CancelRefundProcessing(Guid actor)
+    {
+        if (Status != SessionAdvanceStatus.REFUND_PENDING || RefundOperatorId != actor)
+            return Conflict("Chỉ người đang xử lý mới có thể hủy thao tác hoàn tiền.");
+        RefundOperatorId = null;
         return Result.Success();
     }
 

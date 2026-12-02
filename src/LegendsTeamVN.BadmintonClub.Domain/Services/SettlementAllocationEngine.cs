@@ -166,9 +166,16 @@ public static class SettlementAllocationEngine
                     member?.MonthlyExpiryDate, priceType, courtShare, shuttleShare, extraShare,
                     monthlyCovered, baseAmount, discount, rawAmount, calculatedAmount, finalAmount,
                     adjustment?.Reason.Trim(), calculatedAmount - rawAmount, finalAmount - calculatedAmount,
-                    session.AdvancePayments.FirstOrDefault(a => !a.IsDeleted && a.UserId == userId && a.Status == SessionAdvanceStatus.RECEIVED)?.ReceivedAmount ?? 0,
+                    session.AdvancePayments.FirstOrDefault(a => !a.IsDeleted && a.UserId == userId && a.CanAllocate)?.ReceivedAmount ?? 0,
                     session.AdvancePayments.Any(a => !a.IsDeleted && a.UserId == userId && a.Status == SessionAdvanceStatus.REVIEW), user.FullName));
             }
+            if (allowRepublish && lines.Any(line => session.Fees.Any(fee =>
+                    !fee.IsDeleted && fee.UserId == line.UserId && fee.PaymentStatus == PaymentStatus.PAID && fee.Amount > 0 &&
+                    (fee.AdvanceApplied > 0 || line.AdvanceApplied > 0) &&
+                    (fee.Amount != line.AmountDue || fee.AdvanceApplied != line.AdvanceApplied))))
+                return Result.Failure<SettlementAllocation>(Error.Conflict("Settlement.PaidAdvanceFeeChanged",
+                    "Không thể đổi khoản đã thu và phần cọc đã áp dụng cho khoản đó."));
+
             var totalReceivable = lines.Sum(l => l.FinalAmount);
             var monthlyFundCovered = lines.Sum(l => l.MonthlyFundCovered);
             var totalDiscount = lines.Sum(l => l.DiscountApplied);
@@ -184,7 +191,7 @@ public static class SettlementAllocationEngine
             return Result.Success(new SettlementAllocation(session.Id, session.GroupId, costs, ruleSnapshot, shuttleCost,
                 totalCost, totalReceivable, monthlyFundCovered, totalDiscount, policyDelta, roundingDelta, adjustmentDelta,
                 balanceDifference, new ReadOnlyCollection<SettlementMemberAllocation>(lines),
-                session.AdvancePayments.Where(a => !a.IsDeleted && (a.Status is SessionAdvanceStatus.RECEIVED or SessionAdvanceStatus.REVIEW) &&
+                session.AdvancePayments.Where(a => !a.IsDeleted && (a.CanAllocate || a.Status == SessionAdvanceStatus.REVIEW) &&
                     !lines.Any(l => l.UserId == a.UserId)).OrderBy(a => a.UserId)
                     .Select(a => new SettlementAdvanceRemainder(a.UserId, users.FirstOrDefault(u => u.Id == a.UserId)?.FullName,
                         a.ReceivedAmount, a.Status == SessionAdvanceStatus.REVIEW)).ToArray()));

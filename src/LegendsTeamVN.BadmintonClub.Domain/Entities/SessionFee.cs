@@ -261,7 +261,7 @@ public class SessionFee : AggregateRoot<Guid>
 
     internal void UpdateAllocation(SettlementMemberAllocation allocation, Guid actorId, DateTime now)
     {
-        var alreadyPaid = PaymentStatus == PaymentStatus.PAID;
+        var alreadyPaid = PaymentStatus == PaymentStatus.PAID && (Amount > 0 || AdvanceApplied == 0);
         if (!alreadyPaid && allocation.AmountDue != Amount)
         {
             PaymentMethod = null;
@@ -313,8 +313,9 @@ public class SessionFee : AggregateRoot<Guid>
             else if (allocation.AmountDue == 0)
             {
                 PaymentStatus = PaymentStatus.EXEMPT;
+                PaidAt = null;
             }
-            else if (PaymentStatus == PaymentStatus.EXEMPT)
+            else
             {
                 PaymentStatus = PaymentStatus.UNPAID;
             }

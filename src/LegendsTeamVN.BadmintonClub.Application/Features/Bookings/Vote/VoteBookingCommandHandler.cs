@@ -70,6 +70,9 @@ public sealed class VoteBookingCommandHandler(
         {
             return Result.Failure<SessionBookingResponse>(Error.Conflict("Booking.AlreadyBooked", "Bạn đã thực hiện đăng ký giữ chỗ cho buổi chơi này rồi."));
         }
+        if (session.AdvanceEnabled && session.HasReturnedDeposit(userId.Value))
+            return Result.Failure<SessionBookingResponse>(Error.Conflict("Advance.BookingAlreadyRefunded",
+                "Suất đã hủy có khoản hoàn tiền nên không thể giữ lại trong buổi này."));
 
         var hasOverlap = await bookingRepository.HasOverlappingBookingAsync(
             userId.Value,
