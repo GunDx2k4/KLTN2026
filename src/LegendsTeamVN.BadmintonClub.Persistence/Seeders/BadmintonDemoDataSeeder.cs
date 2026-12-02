@@ -14,6 +14,10 @@ public class BadmintonDemoDataSeeder(
     ILogger<BadmintonDemoDataSeeder> logger) : IDataSeeder
 {
     private static readonly TimeZoneInfo VietnamTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+    private static readonly DateOnly DemoMonthlyPeriod = new(2026, 12, 1);
+    private static readonly DateTime DemoMonthlyStart = VnDateTimeUtc(DemoMonthlyPeriod, 0, 0);
+    private static readonly DateTime DemoMonthlyExpiry = MonthlyContribution.PeriodEndUtc(DemoMonthlyPeriod);
+    private static readonly DateTime DemoClubCreatedAt = DemoMonthlyStart.AddDays(-36);
 
     public int Order => 4;
 
@@ -77,14 +81,17 @@ public class BadmintonDemoDataSeeder(
         var (c1Host, c1Deputy, c1Treasurer, c1Member, _) = await CreateClubRolesAsync(club1, allPermissions, cancellationToken);
         var c1Members = new List<GroupMember>
         {
-            new(club1.Id, user1.Id, c1Host.Id, "MONTHLY", nowUtc.AddMonths(6), ClubMemberStatus.ACTIVE, "Trần Việt Dũng (Host)"),
-            new(club1.Id, user2.Id, c1Deputy.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Phương Mai"),
-            new(club1.Id, user3.Id, c1Treasurer.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Lê Thăng Long"),
-            new(club1.Id, user4.Id, c1Member.Id, "MONTHLY", nowUtc.AddMonths(1), ClubMemberStatus.ACTIVE, "Phạm Tuấn Anh"),
-            new(club1.Id, user5.Id, c1Member.Id, "MONTHLY", nowUtc.AddMonths(2), ClubMemberStatus.ACTIVE, "Vũ Hoàng Minh"),
+            new(club1.Id, user1.Id, c1Host.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Trần Việt Dũng (Host)"),
+            new(club1.Id, user2.Id, c1Deputy.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Phương Mai"),
+            new(club1.Id, user3.Id, c1Treasurer.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Lê Thăng Long"),
+            new(club1.Id, user4.Id, c1Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Phạm Tuấn Anh"),
+            new(club1.Id, user5.Id, c1Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Vũ Hoàng Minh"),
             new(club1.Id, user6.Id, c1Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Đặng Phương Thảo"),
             new(club1.Id, user7.Id, c1Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Hoàng Quốc Bảo")
         };
+        var extraMonthlyPlayer = Random.Shared.Next(2) == 0 ? user6 : user7;
+        var extraMonthlyMember = c1Members.Single(m => m.UserId == extraMonthlyPlayer.Id);
+        extraMonthlyMember.UpdateMemberType("MONTHLY", DemoMonthlyExpiry);
         dbContext.GroupMembers.AddRange(c1Members);
 
         var c1Schedules = new List<GroupSchedule>
@@ -94,9 +101,6 @@ public class BadmintonDemoDataSeeder(
         };
         dbContext.GroupSchedules.AddRange(c1Schedules);
 
-        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
-            club1.Id,
-            new PaymentBankSnapshot(Guid.NewGuid(), "970422", "MBBank", "0901234567", "TRAN VIET DUNG")));
         var c1Rule = new GroupFeeRule(
             club1.Id,
             FeeMode.DYNAMIC,
@@ -138,11 +142,11 @@ public class BadmintonDemoDataSeeder(
         var (c2Host, _, _, c2Member, _) = await CreateClubRolesAsync(club2, allPermissions, cancellationToken);
         var c2Members = new List<GroupMember>
         {
-            new(club2.Id, admin.Id, c2Host.Id, "MONTHLY", nowUtc.AddMonths(12), ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
-            new(club2.Id, user1.Id, c2Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Việt Dũng"),
-            new(club2.Id, user2.Id, c2Member.Id, "MONTHLY", nowUtc.AddMonths(2), ClubMemberStatus.ACTIVE, "Phương Mai"),
+            new(club2.Id, admin.Id, c2Host.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
+            new(club2.Id, user1.Id, c2Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Việt Dũng"),
+            new(club2.Id, user2.Id, c2Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Phương Mai"),
             new(club2.Id, user4.Id, c2Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Tuấn Anh"),
-            new(club2.Id, user5.Id, c2Member.Id, "MONTHLY", nowUtc.AddMonths(1), ClubMemberStatus.ACTIVE, "Hoàng Minh")
+            new(club2.Id, user5.Id, c2Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Hoàng Minh")
         };
         dbContext.GroupMembers.AddRange(c2Members);
 
@@ -153,9 +157,6 @@ public class BadmintonDemoDataSeeder(
         };
         dbContext.GroupSchedules.AddRange(c2Schedules);
 
-        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
-            club2.Id,
-            new PaymentBankSnapshot(Guid.NewGuid(), "970436", "Vietcombank", "0123456789", "NGUYEN TUAN DUNG")));
         var c2Rule = new GroupFeeRule(
             club2.Id,
             FeeMode.DYNAMIC,
@@ -192,9 +193,9 @@ public class BadmintonDemoDataSeeder(
         var (c3Host, _, _, c3Member, _) = await CreateClubRolesAsync(club3, allPermissions, cancellationToken);
         var c3Members = new List<GroupMember>
         {
-            new(club3.Id, user2.Id, c3Host.Id, "MONTHLY", nowUtc.AddMonths(6), ClubMemberStatus.ACTIVE, "Phương Mai (Host)"),
-            new(club3.Id, user3.Id, c3Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Thăng Long"),
-            new(club3.Id, user5.Id, c3Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Hoàng Minh"),
+            new(club3.Id, user2.Id, c3Host.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Phương Mai (Host)"),
+            new(club3.Id, user3.Id, c3Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Thăng Long"),
+            new(club3.Id, user5.Id, c3Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Hoàng Minh"),
             new(club3.Id, user7.Id, c3Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Quốc Bảo")
         };
         dbContext.GroupMembers.AddRange(c3Members);
@@ -202,9 +203,6 @@ public class BadmintonDemoDataSeeder(
             new GroupSchedule(club3.Id, (int)DayOfWeek.Saturday, new TimeOnly(7, 30), new TimeOnly(10, 30), true),
             new GroupSchedule(club3.Id, (int)DayOfWeek.Sunday, new TimeOnly(7, 30), new TimeOnly(10, 30), true)
         );
-        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
-            club3.Id,
-            new PaymentBankSnapshot(Guid.NewGuid(), "970407", "Techcombank", "19034567890", "NGUYEN THI PHUONG MAI")));
         var c3Rule = new GroupFeeRule(
             club3.Id,
             FeeMode.FIXED,
@@ -241,8 +239,8 @@ public class BadmintonDemoDataSeeder(
         var (c4Host, _, _, c4Member, _) = await CreateClubRolesAsync(club4, allPermissions, cancellationToken);
         var c4Members = new List<GroupMember>
         {
-            new(club4.Id, user3.Id, c4Host.Id, "MONTHLY", nowUtc.AddMonths(6), ClubMemberStatus.ACTIVE, "Thăng Long (Host)"),
-            new(club4.Id, user4.Id, c4Member.Id, "MONTHLY", nowUtc.AddMonths(2), ClubMemberStatus.ACTIVE, "Tuấn Anh"),
+            new(club4.Id, user3.Id, c4Host.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Thăng Long (Host)"),
+            new(club4.Id, user4.Id, c4Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Tuấn Anh"),
             new(club4.Id, user6.Id, c4Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Phương Thảo"),
             new(club4.Id, user8.Id, c4Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Khánh Linh")
         };
@@ -251,9 +249,6 @@ public class BadmintonDemoDataSeeder(
             new GroupSchedule(club4.Id, (int)DayOfWeek.Tuesday, new TimeOnly(16, 0), new TimeOnly(18, 0), true),
             new GroupSchedule(club4.Id, (int)DayOfWeek.Thursday, new TimeOnly(16, 0), new TimeOnly(18, 0), true)
         );
-        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
-            club4.Id,
-            new PaymentBankSnapshot(Guid.NewGuid(), "970416", "ACB", "168923456", "LE THANG LONG")));
         dbContext.GroupFeeRules.Add(new GroupFeeRule(
             club4.Id,
             FeeMode.FIXED,
@@ -293,17 +288,14 @@ public class BadmintonDemoDataSeeder(
         var (c5Host, _, _, c5Member, _) = await CreateClubRolesAsync(club5, allPermissions, cancellationToken);
         var c5Members = new List<GroupMember>
         {
-            new(club5.Id, user5.Id, c5Host.Id, "MONTHLY", nowUtc.AddMonths(12), ClubMemberStatus.ACTIVE, "Hoàng Minh (Host)"),
-            new(club5.Id, user3.Id, c5Member.Id, "MONTHLY", nowUtc.AddMonths(3), ClubMemberStatus.ACTIVE, "Thăng Long"),
+            new(club5.Id, user5.Id, c5Host.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Hoàng Minh (Host)"),
+            new(club5.Id, user3.Id, c5Member.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Thăng Long"),
             new(club5.Id, user7.Id, c5Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Quốc Bảo")
         };
         dbContext.GroupMembers.AddRange(c5Members);
         dbContext.GroupSchedules.AddRange(
             new GroupSchedule(club5.Id, (int)DayOfWeek.Saturday, new TimeOnly(14, 0), new TimeOnly(17, 0), true)
         );
-        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
-            club5.Id,
-            new PaymentBankSnapshot(Guid.NewGuid(), "970423", "TPBank", "03891234567", "VU HOANG MINH")));
         var c5Rule = new GroupFeeRule(
             club5.Id,
             FeeMode.DYNAMIC,
@@ -339,16 +331,13 @@ public class BadmintonDemoDataSeeder(
 
         var (c6Host, _, _, c6Member, _) = await CreateClubRolesAsync(club6, allPermissions, cancellationToken);
         dbContext.GroupMembers.AddRange(
-            new GroupMember(club6.Id, admin.Id, c6Host.Id, "MONTHLY", nowUtc.AddMonths(12), ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
+            new GroupMember(club6.Id, admin.Id, c6Host.Id, "MONTHLY", DemoMonthlyExpiry, ClubMemberStatus.ACTIVE, "Tuấn Dũng (Host)"),
             new GroupMember(club6.Id, user6.Id, c6Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Phương Thảo"),
             new GroupMember(club6.Id, user8.Id, c6Member.Id, "DAILY", null, ClubMemberStatus.ACTIVE, "Khánh Linh")
         );
         dbContext.GroupSchedules.AddRange(
             new GroupSchedule(club6.Id, (int)DayOfWeek.Sunday, new TimeOnly(14, 30), new TimeOnly(17, 30), true)
         );
-        dbContext.GroupBankAccounts.Add(GroupBankAccount.CreatePaymentAccount(
-            club6.Id,
-            new PaymentBankSnapshot(Guid.NewGuid(), "970418", "BIDV", "21510001234567", "NGUYEN TUAN DUNG")));
         dbContext.GroupFeeRules.Add(new GroupFeeRule(
             club6.Id,
             FeeMode.FIXED,
@@ -359,24 +348,22 @@ public class BadmintonDemoDataSeeder(
             femaleDiscountDaily: 5000,
             femaleDiscountGuest: 5000));
 
-        // Lưu GroupMembers trước để JoinedAt / MonthlyMembershipSince có giá trị đầu tháng VN hợp lệ
         await SaveDemoChangesAsync(cancellationToken);
 
         // =========================================================================
         // ĐÓNG QUỸ THÁNG HIỆN TẠI (MonthlyContributions -> kích hoạt VIP Early Booking & Queue)
         // =========================================================================
         var currentMonth = MonthlyContribution.CurrentMonth(nowUtc);
-        var c1MonthlyPaidTotal = 0m;
-        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[0], c1Rule, user1, currentMonth, user1.Id, nowUtc, markPaid: true);
-        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[1], c1Rule, user2, currentMonth, user1.Id, nowUtc, markPaid: true);
-        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[2], c1Rule, user3, currentMonth, user1.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club1.Id, extraMonthlyMember, c1Rule, extraMonthlyPlayer, currentMonth, user1.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club1.Id, c1Members[0], c1Rule, user1, currentMonth, user1.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club1.Id, c1Members[1], c1Rule, user2, currentMonth, user1.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club1.Id, c1Members[2], c1Rule, user3, currentMonth, user1.Id, nowUtc, markPaid: true);
         SeedMonthlyContribution(club1.Id, c1Members[3], c1Rule, user4, currentMonth, user1.Id, nowUtc, markPaid: false);
-        c1MonthlyPaidTotal += SeedMonthlyContribution(club1.Id, c1Members[4], c1Rule, user5, currentMonth, user1.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club1.Id, c1Members[4], c1Rule, user5, currentMonth, user1.Id, nowUtc, markPaid: true);
 
-        var c2MonthlyPaidTotal = 0m;
-        c2MonthlyPaidTotal += SeedMonthlyContribution(club2.Id, c2Members[0], c2Rule, admin, currentMonth, admin.Id, nowUtc, markPaid: true);
-        c2MonthlyPaidTotal += SeedMonthlyContribution(club2.Id, c2Members[1], c2Rule, user1, currentMonth, admin.Id, nowUtc, markPaid: true);
-        c2MonthlyPaidTotal += SeedMonthlyContribution(club2.Id, c2Members[2], c2Rule, user2, currentMonth, admin.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club2.Id, c2Members[0], c2Rule, admin, currentMonth, admin.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club2.Id, c2Members[1], c2Rule, user1, currentMonth, admin.Id, nowUtc, markPaid: true);
+        SeedMonthlyContribution(club2.Id, c2Members[2], c2Rule, user2, currentMonth, admin.Id, nowUtc, markPaid: true);
         SeedMonthlyContribution(club2.Id, c2Members[4], c2Rule, user5, currentMonth, admin.Id, nowUtc, markPaid: false);
 
         SeedMonthlyContribution(club3.Id, c3Members[0], c3Rule, user2, currentMonth, user2.Id, nowUtc, markPaid: true);
@@ -389,7 +376,7 @@ public class BadmintonDemoDataSeeder(
 
         // 1. Lịch sử tuần -14 ngày: CLB Cầu Giấy (COMPLETED - DYNAMIC)
         var dPast1 = VnDateTimeUtc(todayVn.AddDays(-14), 18, 30);
-        var (sPast1, collected1) = CreateSettledSession(
+        var sPast1 = CreateSettledSession(
             club1.Id,
             "Buổi giao lưu khai sân đầu kỳ",
             dPast1,
@@ -409,7 +396,7 @@ public class BadmintonDemoDataSeeder(
 
         // 2. Lịch sử tuần -9 ngày: CLB Cầu Giấy (COMPLETED - DYNAMIC có cả nữ vãng lai)
         var dPast2 = VnDateTimeUtc(todayVn.AddDays(-9), 18, 30);
-        var (sPast2, collected2) = CreateSettledSession(
+        var sPast2 = CreateSettledSession(
             club1.Id,
             "Buổi tối cọ xát nâng cao thể lực",
             dPast2,
@@ -429,7 +416,7 @@ public class BadmintonDemoDataSeeder(
 
         // 3. Lịch sử -5 ngày: CLB Hồ Tây (COMPLETED - FIXED để mẫu cả 2 chế độ tính tiền)
         var dPast3 = VnDateTimeUtc(todayVn.AddDays(-5), 7, 30);
-        var (sPast3, _) = CreateSettledSession(
+        var sPast3 = CreateSettledSession(
             club3.Id,
             "Buổi sáng cuối tuần Hồ Tây (Định mức cố định)",
             dPast3,
@@ -449,7 +436,7 @@ public class BadmintonDemoDataSeeder(
 
         // 4. Buổi vừa chốt chi phí hôm qua: CLB Hà Đông (CALCULATED - có người PAID và người UNPAID)
         var dCalc = VnDateTimeUtc(todayVn.AddDays(-1), 17, 30);
-        var (sCalc, _) = CreateSettledSession(
+        var sCalc = CreateSettledSession(
             club5.Id,
             "Buổi giao lưu Hà Đông (Chờ thu đủ phí)",
             dCalc,
@@ -505,7 +492,7 @@ public class BadmintonDemoDataSeeder(
         var dTomorrowBk = VnDateTimeUtc(todayVn.AddDays(1), 16, 0);
         var sTomorrowBk = new BadmintonSession(
             club4.Id,
-            "Buổi chiều sinh viên Bách Khoa giao lưu",
+            "Bách Khoa Rally – Giao lưu sinh viên",
             dTomorrowBk,
             dTomorrowBk.AddHours(2),
             "Nhà Thi Đấu Bách Khoa, 40 Tạ Quang Bửu, Hai Bà Trưng, Hà Nội",
@@ -531,7 +518,7 @@ public class BadmintonDemoDataSeeder(
         var dTomorrowCg = VnDateTimeUtc(todayVn.AddDays(1), 18, 30);
         var sTomorrowCg = new BadmintonSession(
             club1.Id,
-            "Buổi tối cọ xát ghép cặp thi đấu",
+            "Cầu Giấy Doubles – Đổi cặp theo vòng",
             dTomorrowCg,
             dTomorrowCg.AddHours(2.5),
             "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
@@ -556,7 +543,7 @@ public class BadmintonDemoDataSeeder(
         var dDay2Dd = VnDateTimeUtc(todayVn.AddDays(2), 19, 30);
         var sDay2Dd = new BadmintonSession(
             club2.Id,
-            "Buổi tối giao lưu mở rộng đón tiếp khách",
+            "Đống Đa Open Court – Đón khách giao lưu",
             dDay2Dd,
             dDay2Dd.AddHours(2.5),
             "Nhà Thi Đấu Trịnh Hoài Đức, 12 Trịnh Hoài Đức, Đống Đa, Hà Nội",
@@ -581,7 +568,7 @@ public class BadmintonDemoDataSeeder(
         var dDay3Cg = VnDateTimeUtc(todayVn.AddDays(3), 18, 30);
         var sEarlyCg = new BadmintonSession(
             club1.Id,
-            "Buổi tối ưu tiên giữ chỗ sớm Hội viên Tháng",
+            "Cầu Giấy Night Rally – Mở đăng ký sớm",
             dDay3Cg,
             dDay3Cg.AddHours(2.5),
             "Sân Cầu Lông NTĐ Cầu Giấy, 35 Trần Quý Kiên, Cầu Giấy, Hà Nội",
@@ -604,7 +591,7 @@ public class BadmintonDemoDataSeeder(
         var dDay5Th = VnDateTimeUtc(todayVn.AddDays(5), 7, 30);
         var sDay5Th = new BadmintonSession(
             club3.Id,
-            "Buổi sáng cuối tuần không khí trong lành Hồ Tây",
+            "Hồ Tây Sunrise – Đánh đôi buổi sáng",
             dDay5Th,
             dDay5Th.AddHours(3),
             "Sân Cầu Lông Tây Hồ, 101 Xuân Diệu, Phường Quảng An, Tây Hồ, Hà Nội",
@@ -632,21 +619,12 @@ public class BadmintonDemoDataSeeder(
         // =========================================================================
         // Sổ Quỹ Thực Tế CLB Cầu Giấy & Đống Đa (GroupLedgers khớp số liệu thực tế)
         // =========================================================================
-        dbContext.GroupLedgers.AddRange(
-            new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.MONTHLY_FUND, c1MonthlyPaidTotal, $"Thu tiền quỹ tháng {currentMonth.Month:00}/{currentMonth.Year} hội viên cố định"),
-            new GroupLedger(club1.Id, user1.Id, TransactionType.OUTFLOW, LedgerCategory.COURT_RENT, 600000, "Thanh toán tiền thuê sân 2 buổi gần nhất"),
-            new GroupLedger(club1.Id, user1.Id, TransactionType.OUTFLOW, LedgerCategory.SHUTTLE_EXPENSE, 175000, "Mua cầu lông cho 2 buổi gần nhất"),
-            new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.SESSION_FEE, collected1, $"Thu tiền buổi chơi {sPast1.Title}", sPast1.Id),
-            new GroupLedger(club1.Id, user1.Id, TransactionType.INFLOW, LedgerCategory.SESSION_FEE, collected2, $"Thu tiền buổi chơi {sPast2.Title}", sPast2.Id),
-            new GroupLedger(club2.Id, admin.Id, TransactionType.INFLOW, LedgerCategory.MONTHLY_FUND, c2MonthlyPaidTotal, $"Thu tiền quỹ tháng {currentMonth.Month:00}/{currentMonth.Year} CLB Đống Đa")
-        );
-
-        // Đánh Giá CLB & Thành viên
-        dbContext.GroupReviews.AddRange(
-            new GroupReview(user2.Id, club1.Id, 5, "Sân thoáng mát, anh em nhiệt tình", "Nhóm sinh hoạt rất đều, đúng giờ, mọi người chia sẻ kỹ thuật rất tận tâm!"),
-            new GroupReview(user3.Id, club1.Id, 5, "Tổ chức rất tốt", "Host Dũng điều phối trận bài bản, cầu và nước đầy đủ chu đáo."),
-            new GroupReview(user4.Id, club1.Id, 4, "Buổi chơi chất lượng", "Trình độ vừa tầm, đánh rất đã tay, sẽ tiếp tục gắn bó lâu dài!")
-        );
+        foreach (var session in new[] { sPast1, sPast2 })
+        {
+            AddDemoExpense(session, user1.Id, LedgerCategory.COURT_RENT, session.CourtRentalCost, "Tiền thuê sân");
+            AddDemoExpense(session, user1.Id, LedgerCategory.SHUTTLE_EXPENSE,
+                session.ShuttlecockUsed * session.ShuttlecockPrice.GetValueOrDefault(), "Tiền cầu lông");
+        }
 
         dbContext.Notifications.AddRange(
             new Notification(user1.Id, "Đơn gia nhập nhóm", "Bạn đã được duyệt làm thành viên của CLB Cầu Lông Đống Đa Warriors", NotificationType.QUEUE),
@@ -655,16 +633,15 @@ public class BadmintonDemoDataSeeder(
             new Notification(admin.Id, "Thông báo hệ thống", "Hệ thống quản lý nhóm cầu lông LegendsTeamVN đã đồng bộ dữ liệu mẫu mới nhất", NotificationType.SESSION)
         );
 
-        dbContext.MemberReviews.Add(
-            new MemberReview(user2.Id, user1.Id, 5, "Nhiệt tình", "Đánh đôi công thủ toàn diện, bọc lót đồng đội rất tốt.")
-        );
-
         await SaveDemoChangesAsync(cancellationToken);
+        await FinalizeDemoReputationAsync(club1, sPast1, [user1, user2, user3, user4, user5], 2, cancellationToken);
+        await FinalizeDemoReputationAsync(club1, sPast2, [user1, user2, user4, user6, user7], 2, cancellationToken);
+        await FinalizeDemoReputationAsync(club3, sPast3, [user2, user3, user5, user7, user8], 2, cancellationToken);
         await SeedReputationExampleAsync(club1, [user1, user2, user3], cancellationToken);
         logger.LogInformation("Clean, dynamic Badminton demo timeline seeded successfully.");
     }
 
-    private decimal SeedMonthlyContribution(
+    private void SeedMonthlyContribution(
         Guid clubId,
         GroupMember member,
         GroupFeeRule rule,
@@ -675,20 +652,30 @@ public class BadmintonDemoDataSeeder(
         bool markPaid)
     {
         var issued = MonthlyContribution.Issue(member, rule, user.Gender, month, actorId, utcNow);
-        if (issued.IsFailure) return 0m;
+        if (issued.IsFailure) return;
 
         var contribution = issued.Value;
         if (markPaid)
         {
-            contribution.ConfirmCollection(member, contribution.AmountDue, actorId, utcNow);
+            var collected = contribution.ConfirmCollection(member, contribution.AmountDue, actorId, utcNow);
+            if (collected.IsFailure) throw new InvalidOperationException(collected.Error.Message);
+            var receipt = GroupLedger.CreateMonthlyReceipt(contribution, Guid.NewGuid());
+            if (receipt.IsFailure) throw new InvalidOperationException(receipt.Error.Message);
+            receipt.Value.ClearDomainEvents();
+            dbContext.GroupLedgers.Add(receipt.Value);
         }
 
         contribution.ClearDomainEvents();
         dbContext.MonthlyContributions.Add(contribution);
-        return markPaid ? contribution.AmountDue : 0m;
     }
 
-    private static (BadmintonSession Session, decimal TotalCollected) CreateSettledSession(
+    private void AddDemoExpense(BadmintonSession session, Guid actorId, LedgerCategory category, decimal amount, string description)
+    {
+        var expense = new GroupLedger(session.GroupId, actorId, TransactionType.OUTFLOW, category, amount, description, session.Id);
+        dbContext.GroupLedgers.Add(expense).Property(l => l.CreatedAt).CurrentValue = session.CompletedAt!.Value;
+    }
+
+    private BadmintonSession CreateSettledSession(
         Guid clubId,
         string title,
         DateTime startUtc,
@@ -729,6 +716,9 @@ public class BadmintonDemoDataSeeder(
         if (attendanceResult.IsFailure)
             throw new InvalidOperationException(attendanceResult.Error.Message);
 
+        if (markCompleted)
+            AddDemoFinishedMatch(session);
+
         var publishUtc = endUtc.AddMinutes(10);
         if (publishUtc > DateTime.UtcNow)
             publishUtc = DateTime.UtcNow;
@@ -737,7 +727,8 @@ public class BadmintonDemoDataSeeder(
         var publishResult = session.PublishSettlement(
             rule,
             players,
-            memberships,
+            memberships.Select(member => member.MonthlyMembershipSince > startUtc
+                ? new GroupMember(member.GroupId, member.UserId, member.RoleId, "DAILY") : member).ToArray(),
             costs,
             [],
             Guid.NewGuid(),
@@ -754,17 +745,21 @@ public class BadmintonDemoDataSeeder(
             if (paidSet.Contains(fee.UserId) && fee.Amount > 0 && fee.PaymentStatus == PaymentStatus.UNPAID)
             {
                 fee.ConfirmCashPayment(session, actorId, publishUtc);
+                var receipt = GroupLedger.CreateSessionFeeReceipt(session, fee);
+                receipt.ClearDomainEvents();
+                dbContext.GroupLedgers.Add(receipt);
             }
             fee.ClearDomainEvents();
         }
 
         if (markCompleted)
         {
-            session.UpdateStatus(SessionStatus.COMPLETED);
+            var completed = session.ChangeOperationalStatus(SessionStatus.COMPLETED, true, actorId, publishUtc);
+            if (completed.IsFailure) throw new InvalidOperationException(completed.Error.Message);
         }
 
         session.ClearDomainEvents();
-        return (session, session.CalculateCollectedAmount());
+        return session;
     }
 
     private void SeedRecurringSessions(
@@ -814,37 +809,55 @@ public class BadmintonDemoDataSeeder(
     {
         var now = DateTime.UtcNow;
         var end = now.AddHours(-2);
+        var attendanceClosedAt = end.AddMinutes(-1);
         var session = new BadmintonSession(club.Id, "Buổi mẫu đánh giá uy tín", end.AddHours(-2), end,
             club.FixedVenueName ?? "Sân cầu lông", courtCount: 1, maxPlayers: 4);
         foreach (var player in players)
         {
             var booking = new SessionBooking(session.Id, player.Id);
             if (player.Id == players[2].Id)
-                booking.MarkNoShow(players[0].Id, end);
+                booking.MarkNoShow(players[0].Id, attendanceClosedAt);
             else
                 booking.MarkPresent(player.Id, session.StartTime);
             session.Bookings.Add(booking);
         }
         var ids = players.Select(p => p.Id).ToArray();
+        var attendance = session.CompleteAttendance(players[0].Id, attendanceClosedAt);
+        if (attendance.IsFailure) throw new InvalidOperationException(attendance.Error.Message);
+        AddDemoFinishedMatch(session);
         var memberships = await dbContext.GroupMembers.Where(m => m.GroupId == club.Id && ids.Contains(m.UserId)).ToListAsync(cancellationToken);
         var rule = await dbContext.GroupFeeRules.Where(r => r.GroupId == club.Id).OrderByDescending(r => r.AppliedAt).FirstAsync(cancellationToken);
         var published = session.PublishSettlement(rule, players, memberships, new SettlementCosts(0, 0, 0, 0), [],
             Guid.NewGuid(), new string('a', 64), players[0].Id, end);
         if (published.IsFailure) throw new InvalidOperationException(published.Error.Message);
-        session.UpdateStatus(SessionStatus.COMPLETED);
+        var completed = session.ChangeOperationalStatus(SessionStatus.COMPLETED, true, players[0].Id, end);
+        if (completed.IsFailure) throw new InvalidOperationException(completed.Error.Message);
+        session.ClearDomainEvents();
+        dbContext.BadmintonSessions.Add(session);
+        await FinalizeDemoReputationAsync(club, session, players, 2, cancellationToken);
+    }
+
+    private async Task FinalizeDemoReputationAsync(ClubGroup club, BadmintonSession session,
+        AppUser[] players, int reviewCount, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
         var members = await dbContext.GroupMembers.Where(m => m.GroupId == club.Id && !m.IsDeleted && m.Status == ClubMemberStatus.ACTIVE &&
                 (m.MemberType == "MONTHLY" || m.MemberType == "DAILY") && m.User.IsActive && !m.User.IsDeleted)
             .Select(m => m.RoleEntity.GroupId == club.Id && !m.RoleEntity.IsDeleted &&
                 m.RoleEntity.RolePermissions.Any(p => p.Permission.PermissionCode == GroupPermissions.Finance.LedgerView)).ToListAsync(cancellationToken);
-        var quality = new QualitySessionEvidence(0, 0, members.Count(x => x), members.Count, players.Length - 1, 0);
-        if (!session.AssessReputation(quality, session.Fees.ToArray(), [], [], now))
+        var attending = session.Bookings.Count(b => b.Status == BookingStatus.CHECKED_IN);
+        var ledger = await dbContext.GroupLedgers.Where(l => l.SessionId == session.Id).ToListAsync(cancellationToken);
+        var courtsUsed = session.Matches.Where(m => m.Status == MatchStatus.FINISHED).Select(m => m.CourtNumber).Distinct().Count();
+        var expenses = ledger.Count(l => l.TransactionType == TransactionType.OUTFLOW);
+        var quality = new QualitySessionEvidence(0, expenses, members.Count(x => x), members.Count, attending, courtsUsed);
+        if (!session.AssessReputation(quality, session.Fees.ToArray(), ledger, [], now))
             throw new InvalidOperationException("Không thể tạo bằng chứng uy tín cho buổi mẫu.");
         session.ClearDomainEvents();
-        dbContext.BadmintonSessions.Add(session);
-        foreach (var booking in session.Bookings.Where(b => b.ReputationReviewEligible))
+        foreach (var booking in session.Bookings.Where(b => b.ReputationReviewEligible).Take(reviewCount))
             dbContext.GroupReviews.Add(GroupReview.CreateForSession(session, booking, booking.UserId == players[0].Id ? 5 : 4,
                 "Buổi mẫu để kiểm tra đánh giá và điểm uy tín.", now));
         var repository = new ReputationRepository(dbContext);
+        var ids = players.Select(p => p.Id).ToArray();
         var history = await repository.GetHistoriesAsync(ids, cancellationToken);
         foreach (var player in players)
         {
@@ -856,15 +869,41 @@ public class BadmintonDemoDataSeeder(
         await SaveDemoChangesAsync(cancellationToken);
     }
 
+    private static void AddDemoFinishedMatch(BadmintonSession session)
+    {
+        var players = session.Bookings.Where(b => b.Status == BookingStatus.CHECKED_IN).Take(4).ToArray();
+        var start = session.StartTime.AddMinutes(5);
+        var match = new SessionMatch(session.Id, 1, 1, start);
+        for (var i = 0; i < players.Length; i++)
+            match.Players.Add(new MatchPlayer(match.Id, players[i].UserId, i < players.Length / 2 ? SideTeam.TEAM_A : SideTeam.TEAM_B));
+        match.StartMatch(start);
+        match.EndMatch(start.AddMinutes(20));
+        session.Matches.Add(match);
+    }
+
     private async Task SaveDemoChangesAsync(CancellationToken cancellationToken)
     {
-        var month = MonthlyContribution.CurrentMonth(DateTime.UtcNow);
-        var beginning = TimeZoneInfo.ConvertTimeToUtc(month.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), VietnamTimeZone);
+        foreach (var entry in dbContext.ChangeTracker.Entries<ClubGroup>().Where(e => e.State == EntityState.Added))
+            entry.Property(c => c.CreatedAt).CurrentValue = DemoClubCreatedAt;
+        foreach (var entry in dbContext.ChangeTracker.Entries<GroupFeeRule>().Where(e => e.State == EntityState.Added))
+            entry.Property(r => r.AppliedAt).CurrentValue = DemoClubCreatedAt;
+
         foreach (var entry in dbContext.ChangeTracker.Entries<GroupMember>()
-                     .Where(e => e.State == EntityState.Added && e.Entity.MemberType == "MONTHLY" && e.Entity.Status == ClubMemberStatus.ACTIVE))
+                     .Where(e => e.State == EntityState.Added && e.Entity.Status == ClubMemberStatus.ACTIVE))
         {
-            entry.Property(m => m.JoinedAt).CurrentValue = beginning;
-            entry.Property(m => m.MonthlyMembershipSince).CurrentValue = beginning;
+            entry.Property(m => m.JoinedAt).CurrentValue = DemoMonthlyStart.AddDays(-35 + Random.Shared.Next(14));
+            if (entry.Entity.MemberType == "MONTHLY")
+                entry.Property(m => m.MonthlyMembershipSince).CurrentValue = DemoMonthlyStart;
+        }
+        var newSessions = dbContext.ChangeTracker.Entries<BadmintonSession>().Where(e => e.State == EntityState.Added)
+            .ToDictionary(e => e.Entity.Id, e => e.Entity);
+        foreach (var entry in dbContext.ChangeTracker.Entries<SessionBooking>().Where(e => e.State == EntityState.Added))
+        {
+            if (!newSessions.TryGetValue(entry.Entity.SessionId, out var session) || entry.Entity.BookedAt <= session.DeadlineBooking)
+                continue;
+            var bookedAt = session.DeadlineBooking.AddMinutes(-30);
+            entry.Property(b => b.BookedAt).CurrentValue = bookedAt;
+            entry.Property(b => b.QueueEnteredAt).CurrentValue = bookedAt;
         }
         await dbContext.SaveChangesAsync(cancellationToken);
     }

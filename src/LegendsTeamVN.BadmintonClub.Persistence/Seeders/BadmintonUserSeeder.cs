@@ -49,12 +49,15 @@ public class BadmintonUserSeeder(
                         gender: info.Gender,
                         skillLevel: info.SkillLevel
                     );
+                    domainUser.UpdateReputation(90m);
                     domainUser.UpdateProfile(info.FullName, info.Gender, info.AvatarUrl, info.SkillLevel, true);
                     domainUser.UpdateLocation(info.Lat, info.Lng);
                     await dbContext.AppUsers.AddAsync(domainUser, cancellationToken);
                 }
                 else
                 {
+                    if (!domainUser.ReputationBaselineScore.HasValue)
+                        domainUser.UpdateReputation(90m);
                     domainUser.UpdateProfile(info.FullName, info.Gender, info.AvatarUrl, info.SkillLevel, true);
                     if (!domainUser.LastLat.HasValue || !domainUser.LastLng.HasValue)
                     {
