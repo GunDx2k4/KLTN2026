@@ -59,13 +59,16 @@ public static class SettlementAllocationEngine
             var totalCost = costs.CourtRentalCost + shuttleCost + costs.ExtraExpense;
             if (!IsValidAmount(shuttleCost) || !IsValidAmount(totalCost))
                 return Fail("Settlement.AmountOutOfRange", "Tổng chi phí vượt giới hạn lưu trữ.");
-            var courtShares = Allocate(costs.CourtRentalCost, bookings.Length);
-            var shuttleShares = Allocate(shuttleCost, bookings.Length);
-            var extraShares = Allocate(costs.ExtraExpense, bookings.Length);
-            var lines = new List<SettlementMemberAllocation>();
+
+            var latestActiveRecruitment = session.Recruitments
+                .Where(r => !r.IsDeleted && r.Status is RecruitmentStatus.ACTIVE or RecruitmentStatus.FILLED)
+                .OrderByDescending(r => r.BroadcastAt)
+                .FirstOrDefault();
+            var resolved = new (AppUser User, GroupMember? Member, PriceType PriceType, bool IsFreeGuest)[bookings.Length];
             for (var index = 0; index < bookings.Length; index++)
             {
-                var userId = bookings[index].UserId;
+                var booking = bookings[index];
+                var userId = booking.UserId;
                 var matchingUsers = users.Where(u => u.Id == userId).ToArray();
                 if (matchingUsers.Length != 1 || matchingUsers[0].IsDeleted ||
                     !Enum.IsDefined((Gender)matchingUsers[0].Gender))
@@ -81,41 +84,86 @@ public static class SettlementAllocationEngine
                 {
                     Message = $"{priceType.Error.Message} Người chơi: {userId}."
                 });
-                var actualShare = courtShares[index] + shuttleShares[index] + extraShares[index];
-                var isMonthlyMember = priceType.Value == PriceType.MONTHLY_MEMBER;
+                var bookingRecruitment = booking.RecruitmentId is Guid recruitmentId
+                    ? session.Recruitments.FirstOrDefault(r => r.Id == recruitmentId && !r.IsDeleted)
+                    : null;
+                var effectiveRecruitment = latestActiveRecruitment ?? bookingRecruitment;
+                var isFreeGuest = rule.FeeMode == FeeMode.DYNAMIC &&
+                    priceType.Value == PriceType.GUEST &&
+                    effectiveRecruitment is { SharedCost: 0m };
+                resolved[index] = (user, member, priceType.Value, isFreeGuest);
+            }
 
+            var shareParticipantCount = resolved.Count(r => !r.IsFreeGuest);
+            var courtShares = shareParticipantCount > 0 ? Allocate(costs.CourtRentalCost, shareParticipantCount) : [];
+            var shuttleShares = shareParticipantCount > 0 ? Allocate(shuttleCost, shareParticipantCount) : [];
+            var extraShares = shareParticipantCount > 0 ? Allocate(costs.ExtraExpense, shareParticipantCount) : [];
+            var lines = new List<SettlementMemberAllocation>();
+            var shareIndex = 0;
+            for (var index = 0; index < resolved.Length; index++)
+            {
+                var (user, member, priceType, isFreeGuest) = resolved[index];
+                var userId = user.Id;
+                decimal courtShare;
+                decimal shuttleShare;
+                decimal extraShare;
                 decimal monthlyCovered;
                 decimal baseAmount;
-                if (isMonthlyMember)
+                decimal discount;
+                decimal rawAmount;
+                decimal calculatedAmount;
+
+                if (isFreeGuest)
                 {
-                    monthlyCovered = costs.MonthlyExemptCourtOnly ? courtShares[index] : actualShare;
-                    baseAmount = actualShare - monthlyCovered;
+                    courtShare = 0m;
+                    shuttleShare = 0m;
+                    extraShare = 0m;
+                    monthlyCovered = 0m;
+                    baseAmount = 0m;
+                    discount = 0m;
+                    rawAmount = 0m;
+                    calculatedAmount = 0m;
                 }
                 else
                 {
-                    monthlyCovered = 0m;
-                    baseAmount = rule.FeeMode switch
-                    {
-                        FeeMode.DYNAMIC => actualShare,
-                        _ when priceType.Value == PriceType.GUEST => rule.GuestFee,
-                        _ => rule.DailyMemberFee
-                    };
-                }
+                    courtShare = courtShares[shareIndex];
+                    shuttleShare = shuttleShares[shareIndex];
+                    extraShare = extraShares[shareIndex];
+                    shareIndex++;
+                    var actualShare = courtShare + shuttleShare + extraShare;
+                    var isMonthlyMember = priceType == PriceType.MONTHLY_MEMBER;
 
-                var configuredDiscount = user.Gender != (short)Gender.Female ? 0m : priceType.Value switch
-                {
-                    PriceType.GUEST => rule.FemaleDiscountGuest,
-                    _ => rule.FemaleDiscountDaily
-                };
-                var discount = decimal.Min(baseAmount, configuredDiscount);
-                var rawAmount = baseAmount - discount;
-                var calculatedAmount = decimal.Ceiling(rawAmount / rule.RoundRule) * rule.RoundRule;
+                    if (isMonthlyMember)
+                    {
+                        monthlyCovered = costs.MonthlyExemptCourtOnly ? courtShare : actualShare;
+                        baseAmount = actualShare - monthlyCovered;
+                    }
+                    else
+                    {
+                        monthlyCovered = 0m;
+                        baseAmount = rule.FeeMode switch
+                        {
+                            FeeMode.DYNAMIC => actualShare,
+                            _ when priceType == PriceType.GUEST => rule.GuestFee,
+                            _ => rule.DailyMemberFee
+                        };
+                    }
+
+                    var configuredDiscount = user.Gender != (short)Gender.Female ? 0m : priceType switch
+                    {
+                        PriceType.GUEST => rule.FemaleDiscountGuest,
+                        _ => rule.FemaleDiscountDaily
+                    };
+                    discount = decimal.Min(baseAmount, configuredDiscount);
+                    rawAmount = baseAmount - discount;
+                    calculatedAmount = decimal.Ceiling(rawAmount / rule.RoundRule) * rule.RoundRule;
+                }
                 var adjustment = adjustmentsByUser.GetValueOrDefault(userId);
                 var finalAmount = adjustment?.FinalAmount ?? calculatedAmount;
                 if (!IsValidAmount(calculatedAmount))
                     return Fail("Settlement.AmountOutOfRange", "Khoản thu sau làm tròn vượt giới hạn lưu trữ.");
                 lines.Add(new SettlementMemberAllocation(userId, user.Gender, member?.MemberType ?? "GUEST",
-                    member?.MonthlyExpiryDate, priceType.Value, courtShares[index], shuttleShares[index], extraShares[index],
+                    member?.MonthlyExpiryDate, priceType, courtShare, shuttleShare, extraShare,
                     monthlyCovered, baseAmount, discount, rawAmount, calculatedAmount, finalAmount,
                     adjustment?.Reason.Trim(), calculatedAmount - rawAmount, finalAmount - calculatedAmount,
                     session.AdvancePayments.FirstOrDefault(a => !a.IsDeleted && a.UserId == userId && a.Status == SessionAdvanceStatus.RECEIVED)?.ReceivedAmount ?? 0,

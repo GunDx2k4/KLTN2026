@@ -576,6 +576,79 @@ public sealed class SettlementAllocationTests
         Assert.Equal(150000m, paidFee.Amount);
         Assert.Equal(140000m, unpaidFee.Amount);
     }
+
+    [Fact]
+    public void DynamicSettlementExemptsFreeGuestsAndDividesTotalAmongClubMembersOnly()
+    {
+        var f = new Fixture { Costs = new(0, 0, 300000, 0) };
+        f.Rule = new(f.Session.GroupId, FeeMode.DYNAMIC);
+        var monthly = f.Add("MONTHLY", expiry: Now);
+        var member1 = f.Add("DAILY");
+        var member2 = f.Add("DAILY");
+
+        var recruitment = new GuestRecruitment(f.Session.Id, slotsNeeded: 2, sharedCost: 0m, status: RecruitmentStatus.EXPIRED);
+        f.Session.Recruitments.Add(recruitment);
+        var guest1 = Guid.NewGuid();
+        var guest2 = Guid.NewGuid();
+        f.Users.Add(new AppUser(guest1, "Khách 1", gender: (short)Gender.Male));
+        f.Users.Add(new AppUser(guest2, "Khách 2", gender: (short)Gender.Female));
+        f.Session.Bookings.Add(new SessionBooking(f.Session.Id, guest1, recruitment.Id, BookingStatus.CHECKED_IN));
+        f.Session.Bookings.Add(new SessionBooking(f.Session.Id, guest2, recruitment.Id, BookingStatus.CHECKED_IN));
+
+        var result = f.Calculate().Value;
+        Assert.Equal(0m, result.Members.Single(m => m.UserId == guest1).FinalAmount);
+        Assert.Equal(0m, result.Members.Single(m => m.UserId == guest2).FinalAmount);
+        Assert.Equal(100000m, result.Members.Single(m => m.UserId == member1).FinalAmount);
+        Assert.Equal(100000m, result.Members.Single(m => m.UserId == member2).FinalAmount);
+        Assert.Equal(0m, result.Members.Single(m => m.UserId == monthly).FinalAmount);
+        Assert.Equal(100000m, result.MonthlyFundCovered);
+        Assert.Equal(200000m, result.TotalReceivable);
+
+        Assert.True(f.Publish().IsSuccess);
+        Assert.Equal(PaymentStatus.EXEMPT, f.Session.Fees.Single(fee => fee.UserId == guest1).PaymentStatus);
+        Assert.Equal(PaymentStatus.EXEMPT, f.Session.Fees.Single(fee => fee.UserId == guest2).PaymentStatus);
+    }
+
+    [Fact]
+    public void DynamicSettlementSplitsNormallyWhenFreeGuestNotEnabled()
+    {
+        var f = new Fixture { Costs = new(0, 0, 300000, 0) };
+        f.Rule = new(f.Session.GroupId, FeeMode.DYNAMIC);
+        var member1 = f.Add("DAILY");
+        var member2 = f.Add("DAILY");
+        var member3 = f.Add("DAILY");
+
+        var recruitment = new GuestRecruitment(f.Session.Id, slotsNeeded: 2, sharedCost: 50000m, status: RecruitmentStatus.ACTIVE);
+        f.Session.Recruitments.Add(recruitment);
+        var guest1 = Guid.NewGuid();
+        var guest2 = Guid.NewGuid();
+        f.Users.Add(new AppUser(guest1, "Khách 1", gender: (short)Gender.Male));
+        f.Users.Add(new AppUser(guest2, "Khách 2", gender: (short)Gender.Male));
+        f.Session.Bookings.Add(new SessionBooking(f.Session.Id, guest1, recruitment.Id, BookingStatus.CHECKED_IN));
+        f.Session.Bookings.Add(new SessionBooking(f.Session.Id, guest2, recruitment.Id, BookingStatus.CHECKED_IN));
+
+        var result = f.Calculate().Value;
+        Assert.All(new[] { member1, member2, member3, guest1, guest2 },
+            id => Assert.Equal(60000m, result.Members.Single(m => m.UserId == id).FinalAmount));
+    }
+
+    [Fact]
+    public void FixedFeeModeStillChargesGuestFeeEvenWithZeroRecruitmentSharedCost()
+    {
+        var f = new Fixture { Costs = new(0, 0, 300000, 0) };
+        f.Rule = new(f.Session.GroupId, FeeMode.FIXED, dailyMemberFee: 50000, guestFee: 70000);
+        var member = f.Add("DAILY");
+
+        var recruitment = new GuestRecruitment(f.Session.Id, slotsNeeded: 1, sharedCost: 0m, status: RecruitmentStatus.ACTIVE);
+        f.Session.Recruitments.Add(recruitment);
+        var guest = Guid.NewGuid();
+        f.Users.Add(new AppUser(guest, "Khách 1", gender: (short)Gender.Male));
+        f.Session.Bookings.Add(new SessionBooking(f.Session.Id, guest, recruitment.Id, BookingStatus.CHECKED_IN));
+
+        var result = f.Calculate().Value;
+        Assert.Equal(50000m, result.Members.Single(m => m.UserId == member).FinalAmount);
+        Assert.Equal(70000m, result.Members.Single(m => m.UserId == guest).FinalAmount);
+    }
 }
 
 internal static class SettlementTestData

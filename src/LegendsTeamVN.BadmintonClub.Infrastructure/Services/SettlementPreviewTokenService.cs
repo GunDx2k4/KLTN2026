@@ -66,7 +66,9 @@ public sealed class SettlementPreviewTokenService(IOptions<SettlementOptions> op
         PolicyVersion = SettlementOptions.CurrentPolicyVersion,
         Session = new { session.Id, session.GroupId, session.StartTime, session.EndTime, session.Status, session.IsDeleted },
         Bookings = session.Bookings.OrderBy(b => b.Id.ToString("N"), StringComparer.Ordinal)
-            .Select(b => new { b.Id, b.SessionId, b.UserId, b.Status, b.IsDeleted, b.CheckinAt, b.AttendanceMarkedAt, b.AttendanceMarkedBy }),
+            .Select(b => new { b.Id, b.SessionId, b.UserId, b.RecruitmentId, b.Status, b.IsDeleted, b.CheckinAt, b.AttendanceMarkedAt, b.AttendanceMarkedBy }),
+        Recruitments = session.Recruitments.OrderBy(r => r.Id.ToString("N"), StringComparer.Ordinal)
+            .Select(r => new { r.Id, r.SharedCost, r.Status, r.IsDeleted }),
         Matches = session.Matches.OrderBy(m => m.Id.ToString("N"), StringComparer.Ordinal)
             .Select(m => new { m.Id, m.Status, m.IsDeleted }),
         Rule = new { rule.Id, rule.GroupId, rule.FeeMode, rule.MonthlyFee, rule.DailyMemberFee, rule.GuestFee,
