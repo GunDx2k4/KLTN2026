@@ -206,7 +206,7 @@ public sealed class ReputationTransactionTests
         {
             await using var db = fixture.Open();
             await db.BeginTransactionAsync();
-            Assert.True(await new LedgerWriteRepository(db).LockGroupAsync(seed.GroupId, default));
+            Assert.True(await new LedgerWriteRepository(db, NullLogger<LedgerWriteRepository>.Instance).LockGroupAsync(seed.GroupId, default));
             await db.CommitTransactionAsync();
         }
         await Task.WhenAll(Pay(), SettlementRead(), LedgerRead(), Process(fixture, seed.SessionId));

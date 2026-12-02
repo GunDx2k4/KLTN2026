@@ -5,11 +5,12 @@ using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Exceptions;
 using LegendsTeamVN.BadmintonClub.Domain.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace LegendsTeamVN.BadmintonClub.Persistence.Repositories;
 
-public sealed class LedgerWriteRepository(BadmintonDbContext db) : ILedgerWriteRepository
+public sealed class LedgerWriteRepository(BadmintonDbContext db, ILogger<LedgerWriteRepository> logger) : ILedgerWriteRepository
 {
     public async Task<bool> LockGroupAsync(Guid groupId, CancellationToken ct)
     {
@@ -31,16 +32,24 @@ public sealed class LedgerWriteRepository(BadmintonDbContext db) : ILedgerWriteR
     public async Task<LedgerBalance> GetBalanceAsync(Guid groupId, CancellationToken ct)
     {
         var ledger = db.GroupLedgers.Where(l => l.GroupId == groupId);
-        if (await ledger.AnyAsync(l => l.IsDeleted || l.Amount <= 0, ct) ||
-            await db.SessionFees.AnyAsync(f => f.Session.GroupId == groupId && !f.IsDeleted && !f.Session.IsDeleted &&
-                f.PaymentStatus == PaymentStatus.PAID && f.Amount > 0 && !db.GroupLedgers.Any(l => l.FeeId == f.Id), ct) ||
-            await db.MonthlyContributions.AnyAsync(m => m.GroupId == groupId && !m.IsDeleted && m.Status == MonthlyContributionStatus.PAID &&
-                !db.GroupLedgers.Any(l => l.MonthlyContributionId == m.Id), ct) ||
-            await ledger.AnyAsync(l => l.FeeId != null && db.SessionFees.Any(f => f.Id == l.FeeId &&
-                (f.IsDeleted || f.Session.GroupId != groupId || f.PaymentStatus != PaymentStatus.PAID || f.Amount != l.Amount)), ct) ||
-            await ledger.AnyAsync(l => l.MonthlyContributionId != null && db.MonthlyContributions.Any(m => m.Id == l.MonthlyContributionId &&
-                (m.IsDeleted || m.GroupId != groupId || m.Status != MonthlyContributionStatus.PAID || m.AmountDue != l.Amount)), ct))
-            throw new LedgerWriteConflictException("Ledger.RequiresReconciliation", "Sổ quỹ cần đối chiếu dữ liệu trước khi ghi thêm.");
+        await CheckReconciliationAsync(groupId, "InvalidLedgerEntry", ledger
+            .Where(l => l.IsDeleted || l.Amount <= 0).Select(l => l.Id), ct);
+        await CheckReconciliationAsync(groupId, "MissingSessionFeeReceipt", db.SessionFees
+            .Where(f => f.Session.GroupId == groupId && !f.IsDeleted && !f.Session.IsDeleted &&
+                f.PaymentStatus == PaymentStatus.PAID && f.Amount > 0 && !db.GroupLedgers.Any(l => l.FeeId == f.Id))
+            .Select(f => f.Id), ct);
+        await CheckReconciliationAsync(groupId, "MissingMonthlyContributionReceipt", db.MonthlyContributions
+            .Where(m => m.GroupId == groupId && !m.IsDeleted && m.Status == MonthlyContributionStatus.PAID &&
+                !db.GroupLedgers.Any(l => l.MonthlyContributionId == m.Id))
+            .Select(m => m.Id), ct);
+        await CheckReconciliationAsync(groupId, "SessionFeeReceiptMismatch", ledger
+            .Where(l => l.FeeId != null && db.SessionFees.Any(f => f.Id == l.FeeId &&
+                (f.IsDeleted || f.Session.GroupId != groupId || f.PaymentStatus != PaymentStatus.PAID || f.Amount != l.Amount)))
+            .Select(l => l.Id), ct);
+        await CheckReconciliationAsync(groupId, "MonthlyContributionReceiptMismatch", ledger
+            .Where(l => l.MonthlyContributionId != null && db.MonthlyContributions.Any(m => m.Id == l.MonthlyContributionId &&
+                (m.IsDeleted || m.GroupId != groupId || m.Status != MonthlyContributionStatus.PAID || m.AmountDue != l.Amount)))
+            .Select(l => l.Id), ct);
         var totals = await db.ClubGroups.Where(g => g.Id == groupId).Select(g => new
         {
             Inflow = db.GroupLedgers.Where(l => l.GroupId == g.Id && l.TransactionType == TransactionType.INFLOW).Sum(l => l.Amount),
@@ -50,6 +59,18 @@ public sealed class LedgerWriteRepository(BadmintonDbContext db) : ILedgerWriteR
         }).SingleAsync(ct);
         return new(totals.Inflow, totals.Outflow, totals.Held);
     }
+
+    private async Task CheckReconciliationAsync(Guid groupId, string reason, IQueryable<Guid> recordIds, CancellationToken ct)
+    {
+        var recordId = await recordIds.Select(id => (Guid?)id).FirstOrDefaultAsync(ct);
+        if (recordId is null) return;
+
+        const string code = "Ledger.RequiresReconciliation";
+        logger.LogWarning("{LedgerErrorCode}: CLB {GroupId}, lý do {LedgerIssue}, bản ghi {RecordId}.",
+            code, groupId, reason, recordId.Value);
+        throw new LedgerWriteConflictException(code, "Sổ quỹ cần đối chiếu dữ liệu trước khi ghi thêm.");
+    }
+
     public Task<bool> SessionBelongsToGroupAsync(Guid groupId, Guid sessionId, CancellationToken ct) =>
         db.BadmintonSessions.AnyAsync(s => s.Id == sessionId && s.GroupId == groupId && !s.IsDeleted, ct);
     public Task<MonthlyContribution?> FindMonthAsync(Guid groupId, Guid userId, DateOnly month, CancellationToken ct) =>

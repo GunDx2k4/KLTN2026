@@ -37,6 +37,11 @@ public sealed class BookingPromotionNotificationWorker(IServiceScopeFactory scop
             var tokens = await services.GetRequiredService<IDeviceRepository>().GetActiveTokensAsync(message.DestinationId, timeout.Token);
             var sender = services.GetRequiredService<INotificationService>();
             var data = new Dictionary<string, string> { ["type"] = "SESSION", ["sessionId"] = push.SessionId.ToString(), ["eventId"] = message.Id.ToString() };
+            if (push.RequiresDeposit)
+            {
+                data["type"] = "SESSION_ADVANCE";
+                data["advanceSessionId"] = push.SessionId.ToString();
+            }
             foreach (var batch in tokens.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().Chunk(500))
                 if (await sender.SendMulticastNotificationAsync(batch, push.Title, push.Content, data, timeout.Token) == 0)
                     throw new InvalidOperationException("Không gửi được thông báo tới thiết bị nào.");

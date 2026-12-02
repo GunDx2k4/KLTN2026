@@ -78,6 +78,10 @@ public sealed class JoinRecruitmentCommandHandler(
             return Result.Failure<SessionBookingResponse>(Error.NotFound("User.NotFound", "Không tìm thấy thông tin người dùng."));
         }
 
+        if (session.AdvanceEnabled && session.HasReturnedDeposit(userId.Value))
+            return Result.Failure<SessionBookingResponse>(Error.Conflict("Advance.BookingAlreadyRefunded",
+                "Suất đã hủy có khoản hoàn tiền nên không thể giữ lại trong buổi này."));
+
         var existingBooking = session.Bookings.FirstOrDefault(b => b.UserId == userId.Value);
         if (existingBooking != null && existingBooking.Status is BookingStatus.CONFIRMED or BookingStatus.WAITING or BookingStatus.CHECKED_IN or BookingStatus.NO_SHOW)
         {

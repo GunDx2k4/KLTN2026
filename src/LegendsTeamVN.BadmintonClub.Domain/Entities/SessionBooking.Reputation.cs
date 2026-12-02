@@ -15,16 +15,19 @@ public partial class SessionBooking
     public long ReputationVersion { get; private set; }
 
     public void CancelWithEvidence(BadmintonSession session, Guid actorId,
-        ReputationCancellationSource source, DateTime now)
+        ReputationCancellationSource source, DateTime now, bool releaseUnpaidDeposit = false)
     {
         ReputationPolicy.RequireUtc(now);
         if (session.Id != SessionId || actorId != UserId || !Enum.IsDefined(source))
             throw new ArgumentException("Nguồn hủy không hợp lệ.");
         if (Status == BookingStatus.ABSENT) return;
-        if (ReputationComputedAt.HasValue || IsDeleted || session.Status != SessionStatus.OPEN
-            || Status is not (BookingStatus.CONFIRMED or BookingStatus.WAITING)
-            || now >= (source == ReputationCancellationSource.Booking ? session.DeadlineBooking : session.StartTime)
-            || source == ReputationCancellationSource.Recruitment && (!RecruitmentId.HasValue || Status != BookingStatus.CONFIRMED))
+        var allowed = releaseUnpaidDeposit
+            ? source == (RecruitmentId.HasValue ? ReputationCancellationSource.Recruitment : ReputationCancellationSource.Booking)
+                && session.CanReleaseUnpaidBooking(this, now)
+            : session.Status == SessionStatus.OPEN && Status is BookingStatus.CONFIRMED or BookingStatus.WAITING
+                && now < (source == ReputationCancellationSource.Booking ? session.DeadlineBooking : session.StartTime)
+                && (source != ReputationCancellationSource.Recruitment || RecruitmentId.HasValue && Status == BookingStatus.CONFIRMED);
+        if (ReputationComputedAt.HasValue || IsDeleted || !allowed)
             throw new InvalidOperationException("Không thể hủy đăng ký tại thời điểm này.");
         var fact = new BookingCancellationFact(Guid.NewGuid(), now, actorId, Status, source,
             session.StartTime, session.DeadlineBooking, RecruitmentId);

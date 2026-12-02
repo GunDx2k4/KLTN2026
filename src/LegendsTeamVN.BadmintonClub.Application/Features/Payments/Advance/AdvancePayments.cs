@@ -18,6 +18,8 @@ public sealed record AdvancePaymentView(Guid? Id, Guid SessionId, Guid GroupId, 
     DateTime ExpiresAt, DateTime? RefundedAt, string? RefundReason, string? RefundBank, string? RefundAccount,
     string? RefundHolder, string? RefundReference, Guid? ReviewTransactionId, bool CanHandle, bool CanPrepare, bool RefundClaimed, decimal? ReviewAmount = null, string? ReviewReference = null, string? PayerName = null)
 {
+    public bool CanReleaseUnpaidBooking { get; init; }
+
     public static AdvancePaymentView Map(SessionAdvancePayment p, DateTime now, bool canPrepare, Guid? operatorId = null, bool own = false)
     {
         var status = p.Status == SessionAdvanceStatus.OPEN && !canPrepare ? "CLOSED" : p.Status.ToString();
@@ -91,6 +93,8 @@ public sealed class AdvancePaymentService(ISessionAdvanceRepository repo, ICurre
         var (rule, member, gender) = await repo.GetPolicyAsync(session.GroupId, user, ct);
         var now = Now;
         var allowed = (member is not null || session.AdvanceAmount.HasValue) && session.CanAdvance(user, now);
+        var canReleaseUnpaidBooking = session.Bookings.Any(b => b.UserId == user &&
+            session.CanReleaseUnpaidBooking(b, now));
         var existing = session.AdvancePayments.SingleOrDefault(a => a.UserId == user);
         if (existing is not null)
         {
@@ -105,21 +109,34 @@ public sealed class AdvancePaymentService(ISessionAdvanceRepository repo, ICurre
             if (allowed && existing.CanReopen)
             {
                 if (!create)
-                    return Result.Success(AdvancePaymentView.Map(existing, now, true, own: true) with { Status = "AVAILABLE" });
+                    return Result.Success(AdvancePaymentView.Map(existing, now, true, own: true) with
+                    {
+                        Status = "AVAILABLE",
+                        CanReleaseUnpaidBooking = canReleaseUnpaidBooking
+                    });
                 existing.Reopen();
             }
-            return Result.Success(AdvancePaymentView.Map(existing, now, allowed, own: true));
+            return Result.Success(AdvancePaymentView.Map(existing, now, allowed, own: true) with
+            {
+                CanReleaseUnpaidBooking = canReleaseUnpaidBooking
+            });
         }
         if (!allowed || rule is null)
             return Fail(NotFound());
         var amount = session.AdvanceAmount ?? (member is null ? 0m : session.QuoteAdvance(rule, member, gender));
         if (!BadmintonSession.ValidAdvanceAmount(amount)) return Fail(NotFound());
         var banks = await fees.GetActiveBanksAsync(session.GroupId, false, ct);
-        if (!options.CurrentValue.Enabled || !options.CurrentValue.WritesEnabled ||
-            banks.Count != 1 || await credentials.GetAsync(banks[0].Id, ct) is null)
-            return Fail(Error.Conflict("Advance.BankUnavailable", "Đối soát khoản ứng đang tạm dừng."));
-        if (!create) return Result.Success(new AdvancePaymentView(null, session.Id, session.GroupId, session.Title, "AVAILABLE",
-            amount, 0, 0, 0, null, null, session.StartTime, null, null, null, null, null, null, null, false, true, false));
+        var bankAvailable = options.CurrentValue.Enabled && options.CurrentValue.WritesEnabled &&
+            banks.Count == 1 && await credentials.GetAsync(banks[0].Id, ct) is not null;
+        const string unavailableMessage = "Đối soát khoản ứng đang tạm dừng.";
+        if (!bankAvailable && (create || !canReleaseUnpaidBooking))
+            return Fail(Error.Conflict("Advance.BankUnavailable", unavailableMessage));
+        if (!create) return Result.Success(new AdvancePaymentView(null, session.Id, session.GroupId, session.Title,
+            bankAvailable ? "AVAILABLE" : "CLOSED", amount, 0, 0, 0, null, null, session.StartTime, null,
+            bankAvailable ? null : unavailableMessage, null, null, null, null, null, false, bankAvailable, false)
+        {
+            CanReleaseUnpaidBooking = canReleaseUnpaidBooking
+        });
         var bank = banks[0];
         var key = Guid.NewGuid().ToString("N").ToUpperInvariant();
         var code = $"UNG {key[..12]} {key[12..24]}";
