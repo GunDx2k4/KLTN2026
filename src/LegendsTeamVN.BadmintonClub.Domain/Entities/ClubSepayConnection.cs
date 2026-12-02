@@ -20,6 +20,7 @@ public class ClubSepayConnection : Entity<Guid>
     public Guid? DisconnectedBy { get; private set; }
     public string Status { get; private set; } = "AUTHORIZED";
     public Guid Revision { get; private set; }
+    public DateTime? OutflowEnabledAt { get; private set; }
     public DateTime? LastSyncedAt { get; private set; }
     public string? LastSyncStatus { get; private set; }
     public string? LastSyncError { get; private set; }
@@ -58,6 +59,15 @@ public class ClubSepayConnection : Entity<Guid>
         ProviderWebhookId = webhookId;
         ConnectedAt = now;
         Status = "CONNECTED";
+        Revision = Guid.NewGuid();
+    }
+
+    public void EnableOutflows(long webhookId, DateTime now)
+    {
+        if (Status != "CONNECTED" || webhookId <= 0 || now.Kind != DateTimeKind.Utc)
+            throw new InvalidOperationException("Kết nối SePay chưa sẵn sàng.");
+        ProviderWebhookId = webhookId;
+        OutflowEnabledAt ??= now;
         Revision = Guid.NewGuid();
     }
 
@@ -103,7 +113,6 @@ public class ClubSepayConnection : Entity<Guid>
     {
         if (utcNow.Kind != DateTimeKind.Utc) throw new ArgumentException("Thời điểm đồng bộ phải là UTC.", nameof(utcNow));
         ArgumentException.ThrowIfNullOrWhiteSpace(status);
-        LastSyncedAt = utcNow;
         LastSyncStatus = status.Length > 30 ? status[..30] : status;
         LastSyncError = error is { Length: > 500 } ? error[..500] : error;
         Revision = Guid.NewGuid();

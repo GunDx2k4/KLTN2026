@@ -1,4 +1,5 @@
 using LegendsTeamVN.BadmintonClub.Application.DependencyInjection.Options;
+using LegendsTeamVN.BadmintonClub.Application.Features.Payments.Outflows;
 using LegendsTeamVN.BadmintonClub.Application.Abstractions;
 using LegendsTeamVN.BadmintonClub.Application.Features.Payments.Advance;
 using LegendsTeamVN.BadmintonClub.Application.DTOs.Payments.Responses;
@@ -14,7 +15,8 @@ using Microsoft.Extensions.Options;
 namespace LegendsTeamVN.BadmintonClub.Application.Features.Payments.Reconciliation.Webhook;
 
 public sealed class ProcessSepayWebhookCommandHandler(IReconciliationRepository repository, ISepayWebhookCredentials credentials, TimeProvider clock,
-    IOptionsMonitor<ReconciliationOptions> options, ILogger<ProcessSepayWebhookCommandHandler> logger, ISessionAdvanceRepository? advances = null)
+    IOptionsMonitor<ReconciliationOptions> options, ILogger<ProcessSepayWebhookCommandHandler> logger, ISessionAdvanceRepository? advances = null,
+    ClubBankOutflowReconciliation? outflows = null)
     : ICommandHandler<ProcessSepayWebhookCommand, SepayWebhookResponse>
 {
     public async Task<Result<SepayWebhookResponse>> Handle(ProcessSepayWebhookCommand request, CancellationToken ct)
@@ -33,6 +35,7 @@ public sealed class ProcessSepayWebhookCommandHandler(IReconciliationRepository 
         var ingested = await SepayEvidenceIngestion.IngestAsync(
             repository,
             advances,
+            outflows,
             clock,
             logger,
             bank,

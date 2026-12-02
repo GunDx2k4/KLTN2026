@@ -74,9 +74,7 @@ public static class PaymentReconciliationPolicy
         }
         else
         {
-            var codesInEvidence = ExtractPaymentCodes(evidence.Content);
-            if (codesInEvidence.Count != 1 || codesInEvidence[0] != fee.PaymentCode)
-                return PaymentReconciliationDecision.QR_NOT_PREPARED;
+            return PaymentReconciliationDecision.QR_NOT_PREPARED;
         }
         if (evidence.Amount <= 0 || evidence.Amount != decimal.Truncate(evidence.Amount) || evidence.Amount != fee.Amount)
             return PaymentReconciliationDecision.AMOUNT_MISMATCH;

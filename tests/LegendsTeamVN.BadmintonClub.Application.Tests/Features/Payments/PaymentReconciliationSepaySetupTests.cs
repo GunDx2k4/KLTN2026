@@ -96,6 +96,7 @@ public sealed partial class PaymentReconciliationHttpTests
         public int Exchanges { get; private set; }
         public bool FailAfterCreate { get; set; }
         public bool FailDelete { get; set; }
+        public bool HideWebhookCredentials { get; set; }
         private bool exists;
         public Task<SepayTokens> ExchangeAsync(string clientId, string secret, string callbackUrl, string code, CancellationToken ct)
         {
@@ -112,19 +113,34 @@ public sealed partial class PaymentReconciliationHttpTests
         public Task<IReadOnlyList<SepayRemoteBank>> BanksAsync(string accessToken, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SepayRemoteBank>>([new(19, Account, "CLB", "970436", "Vietcombank", true)]);
         public Task<IReadOnlyList<SepayRemoteWebhook>> WebhooksAsync(string accessToken, string url, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SepayRemoteWebhook>>(exists && WebhookUrl == url ? [new(23, url, 19, "HMAC_SHA256", Secret, true)] : []);
+            Task.FromResult<IReadOnlyList<SepayRemoteWebhook>>(exists && WebhookUrl == url ? [new(23, url, HideWebhookCredentials ? 0 : 19, "HMAC_SHA256", HideWebhookCredentials ? "" : Secret, true, "multi", "All")] : []);
         public Task<long> CreateWebhookAsync(string accessToken, long bankId, string url, string secret, CancellationToken ct)
         {
             Creates++; Secret = secret; WebhookUrl = url; exists = true;
             if (FailAfterCreate) throw new SepaySetupException("ProviderTimeout", "Provider timeout", 503);
             return Task.FromResult(23L);
         }
+        public Task SetAllWebhookEventsAsync(string token, long webhookId, CancellationToken ct, long? bankId = null) => Task.CompletedTask;
         public Task DeleteWebhookAsync(string accessToken, long webhookId, CancellationToken ct)
         {
             if (FailDelete) throw new SepaySetupException("ProviderUnavailable", "Provider failure", 503);
             exists = false;
             return Task.CompletedTask;
         }
+    }
+
+    [ReconciliationIntegrationFact]
+    public async Task SepaySetupCanCancelPendingWebhookWhenProviderHidesCredentials()
+    {
+        await using var f = await Fixture.Create(setup: true);
+        await f.AuthorizeSetup();
+        Assert.Equal(HttpStatusCode.OK, (await f.Client.PostAsJsonAsync(f.SetupPath + "/account", new { providerBankId = 19 })).StatusCode);
+        f.Provider.FailAfterCreate = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await f.Client.PostAsync(f.SetupPath + "/activate", null)).StatusCode);
+        f.Provider.HideWebhookCredentials = true;
+        Assert.Equal(HttpStatusCode.OK, (await f.Client.DeleteAsync(f.SetupPath)).StatusCode);
+        Assert.Empty(await f.Provider.WebhooksAsync("token", f.Provider.WebhookUrl, default));
+        Assert.Contains("DISCONNECTED", await f.Client.GetStringAsync(f.SetupPath));
     }
 
     [ReconciliationIntegrationFact]
@@ -145,6 +161,8 @@ public sealed partial class PaymentReconciliationHttpTests
         Assert.DoesNotContain("private-access-token", connection.ProtectedTokens);
         Assert.NotEqual(f.Provider.Secret, connection.ProtectedWebhookSecret);
         Assert.Equal("CONNECTED", connection.Status);
+        Assert.Equal(connection.ConnectedAt, connection.OutflowEnabledAt);
+        Assert.NotNull(connection.OutflowEnabledAt);
         var body = f.Payload();
         var stamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var signed = Encoding.UTF8.GetBytes(stamp.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".").Concat(body).ToArray();

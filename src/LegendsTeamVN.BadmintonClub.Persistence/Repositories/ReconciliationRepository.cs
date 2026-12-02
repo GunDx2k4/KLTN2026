@@ -104,7 +104,7 @@ public sealed class ReconciliationRepository(BadmintonDbContext db) : IReconcili
     private IQueryable<BankTransaction> InGroup(Guid groupId) =>
         from transaction in db.BankTransactions.AsNoTracking()
         join bank in db.GroupBankAccounts.AsNoTracking() on transaction.BankAccountId equals (Guid?)bank.Id
-        where bank.GroupId == groupId && !transaction.IsDeleted
+        where bank.GroupId == groupId && !transaction.IsDeleted && transaction.TransferType != "out"
         select transaction;
 
     public Task<BankTransaction?> GetAsync(Guid groupId, Guid transactionId, CancellationToken ct) =>

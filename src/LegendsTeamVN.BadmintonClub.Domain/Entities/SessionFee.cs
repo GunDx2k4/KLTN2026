@@ -66,6 +66,9 @@ public class SessionFee : AggregateRoot<Guid>
             {
                 return LegendsTeamVN.Core.Utilities.Results.Result.Success();
             }
+            if (method == Enums.PaymentMethod.BANK_TRANSFER && PaymentMethod == Enums.PaymentMethod.CASH &&
+                PaymentProgress == Enums.PaymentProgress.CASH_CONFIRMATION_REQUESTED)
+                return LegendsTeamVN.Core.Utilities.Results.Result.Success();
             return PaymentFailure("PaymentMethodLocked", "Khoản thu đã chọn phương thức thanh toán khác.");
         }
         return LegendsTeamVN.Core.Utilities.Results.Result.Success();
@@ -76,6 +79,11 @@ public class SessionFee : AggregateRoot<Guid>
         var valid = ValidatePaymentRequest(Enums.PaymentMethod.CASH);
         if (valid.IsFailure) return valid;
         if (PaymentRequestId.HasValue && PaymentMethod == Enums.PaymentMethod.CASH) return valid;
+        if (PaymentMethod == Enums.PaymentMethod.BANK_TRANSFER && PaymentProgress == Enums.PaymentProgress.QR_READY)
+        {
+            var replacement = Guid.NewGuid().ToString("N").ToUpperInvariant();
+            PaymentCode = $"CLB {replacement[..12]} {replacement[12..24]}";
+        }
         QrCodePayload = string.Empty;
         QrBankAccountId = null;
         QrBankBin = null;
@@ -94,7 +102,7 @@ public class SessionFee : AggregateRoot<Guid>
     public LegendsTeamVN.Core.Utilities.Results.Result PrepareBankTransfer(PaymentBankSnapshot bank, string payload, DateTime now)
     {
         var valid = ValidateBankTransferPreparation();
-        if (valid.IsFailure || PaymentRequestId.HasValue) return valid;
+        if (valid.IsFailure || PaymentRequestId.HasValue && PaymentMethod == Enums.PaymentMethod.BANK_TRANSFER) return valid;
         if (bank is null || !bank.IsValid || string.IsNullOrWhiteSpace(payload))
             return PaymentFailure("InvalidQrInput", "Thông tin tạo mã thanh toán không hợp lệ.");
         PaymentMethod = Enums.PaymentMethod.BANK_TRANSFER;
@@ -351,6 +359,31 @@ public class SessionFee : AggregateRoot<Guid>
         RaiseDomainEvent(new Events.PaymentConfirmedDomainEvent(Id, SessionId, UserId, session.GroupId,
             Enums.PaymentMethod.BANK_TRANSFER, evidence.ProviderTransactionId, reconciledBy, reason, PaidAt.Value));
         return decision;
+    }
+
+    public LegendsTeamVN.Core.Utilities.Results.Result ConfirmBankReceipt(BadmintonSession session,
+        PaymentBankSnapshot bank, decimal amount, Guid actor, DateTime now)
+    {
+        var valid = ValidatePaymentRequest(Enums.PaymentMethod.BANK_TRANSFER);
+        if (valid.IsFailure) return valid;
+        if (session.Id != SessionId || session.IsDeleted || !session.PublishedPreviewId.HasValue ||
+            AdvancePending || !bank.IsValid || amount != Amount || actor == Guid.Empty ||
+            now.Kind != DateTimeKind.Utc || GetPaymentBankSnapshot() is { } prepared &&
+            (prepared.BankAccountId != bank.BankAccountId || prepared.BankBin != bank.BankBin ||
+             prepared.AccountNumber != bank.AccountNumber))
+            return PaymentFailure("InvalidBankReceipt", "Số tiền, tài khoản nhận hoặc khoản thu không khớp.");
+
+        QrBankAccountId = bank.BankAccountId;
+        QrBankBin = bank.BankBin;
+        QrBankName = bank.BankName;
+        QrAccountNumber = bank.AccountNumber;
+        QrAccountHolder = bank.AccountHolder;
+        PaymentStatus = Enums.PaymentStatus.PAID;
+        PaymentMethod = Enums.PaymentMethod.BANK_TRANSFER;
+        PaidAt = PaymentTimestamp(now);
+        RaiseDomainEvent(new Events.PaymentConfirmedDomainEvent(Id, SessionId, UserId, session.GroupId,
+            Enums.PaymentMethod.BANK_TRANSFER, null, actor, null, PaidAt.Value));
+        return valid;
     }
 
     public bool ConfirmCashPayment(BadmintonSession session, Guid actor, DateTime now)

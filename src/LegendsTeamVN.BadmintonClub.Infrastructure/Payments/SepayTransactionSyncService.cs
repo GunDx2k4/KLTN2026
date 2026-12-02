@@ -74,7 +74,20 @@ public sealed class SepayTransactionSyncService(
         try
         {
             var accessToken = await setupService.GetAccessTokenAsync(connection, ct);
-            var transactions = await transactionClient.TransactionsAsync(accessToken, bank.AccountNumber, fromUtc, ct);
+            IReadOnlyList<LegendsTeamVN.BadmintonClub.Domain.Services.PaymentReconciliationEvidence> transactions;
+            try
+            {
+                transactions = await transactionClient.TransactionsAsync(accessToken, bank.AccountNumber, fromUtc, ct, connection.ProviderBankAccountId);
+            }
+            catch (SepaySetupException exception) when (exception.Code == "AuthorizationRequired")
+            {
+                logger.LogWarning("SePay từ chối access token khi đồng bộ. Bắt đầu refresh token. ConnectionId={ConnectionId}, CompanyId={CompanyId}, ProviderBankAccountId={ProviderBankAccountId}, ScopeRequired=transaction:read, TraceId={TraceId}.",
+                    connection.Id, connection.CompanyId, connection.ProviderBankAccountId, System.Diagnostics.Activity.Current?.TraceId.ToString());
+                var refreshedAccessToken = await setupService.RefreshAccessTokenAsync(connection, ct);
+                logger.LogInformation("SePay refresh token thành công; thử lại API giao dịch một lần. ConnectionId={ConnectionId}, TraceId={TraceId}.",
+                    connection.Id, System.Diagnostics.Activity.Current?.TraceId.ToString());
+                transactions = await transactionClient.TransactionsAsync(refreshedAccessToken, bank.AccountNumber, fromUtc, ct, connection.ProviderBankAccountId);
+            }
             var companyId = connection.CompanyId.ToString(CultureInfo.InvariantCulture);
 
             var importedCount = 0;
@@ -83,7 +96,7 @@ public sealed class SepayTransactionSyncService(
 
             foreach (var evidence in transactions.OrderBy(t => t.TransactionTime).ThenBy(t => t.ProviderTransactionId))
             {
-                if (evidence.IsOutgoing) continue;
+                if (evidence.IsOutgoing && (connection.OutflowEnabledAt is not DateTime enabled || evidence.TransactionTime < enabled)) continue;
 
                 var existing = await reconciliation.FindProviderAsync(evidence.ProviderTransactionId, companyId, ct);
                 if (existing is not null)
@@ -102,7 +115,8 @@ public sealed class SepayTransactionSyncService(
                 {
                     logger.LogWarning("Không thể đồng bộ giao dịch SePay {ProviderTransactionId}: {Code}",
                         evidence.ProviderTransactionId, ingested.Error.Code);
-                    continue;
+                    if (ingested.Error.Code == "Reconciliation.EvidenceCollision") continue;
+                    throw new SepaySetupException("SyncIncomplete", "Có giao dịch chưa được đồng bộ. Hãy thử lại.", 503);
                 }
 
                 switch (ingested.Value)

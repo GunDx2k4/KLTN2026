@@ -75,9 +75,7 @@ public partial class BadmintonSession
             if (fee.PaymentMethod == PaymentMethod.BANK_TRANSFER)
             {
                 var banks = bankTransactions.Where(x => x.Id == receipt.BankTransactionId).ToArray();
-                if (banks.Length != 1 || banks[0].IsDeleted || banks[0].FeeId != fee.Id
-                    || banks[0].ReconciliationStatus != ReconciliationStatus.MATCHED || banks[0].AmountReceived != fee.Amount
-                    || !banks[0].ProviderTransactionId.HasValue || banks[0].BankAccountId != fee.QrBankAccountId)
+                if (banks.Length != 1 || !banks[0].MatchesFeeReceipt(fee))
                     throw new InvalidOperationException("Thiếu bằng chứng ngân hàng khớp khoản thu.");
                 receivedAt = banks[0].TransactionTime;
             }

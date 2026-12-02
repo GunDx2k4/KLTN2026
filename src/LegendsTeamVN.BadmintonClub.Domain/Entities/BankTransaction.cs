@@ -83,6 +83,29 @@ public class BankTransaction : AggregateRoot<Guid>
         };
     }
 
+    private const string ManualBankReceipt = "MANUAL_BANK_RECEIPT";
+
+    public static BankTransaction RecordManualReceipt(SessionFee fee, GroupBankAccount bank, Guid actor)
+    {
+        if (fee.PaymentStatus != PaymentStatus.PAID || fee.PaymentMethod != PaymentMethod.BANK_TRANSFER ||
+            fee.QrBankAccountId != bank.Id || fee.PaidAt is not DateTime confirmedAt || actor == Guid.Empty)
+            throw new InvalidOperationException("Thiếu bằng chứng xác nhận chuyển khoản.");
+
+        return new BankTransaction(bank.AccountNumber, null, fee.Amount, fee.PaymentCode, confirmedAt, fee.Id, ReconciliationStatus.MATCHED)
+        {
+            BankAccountId = bank.Id, TransferType = "in", ReasonCode = ManualBankReceipt,
+            ReconciledAt = confirmedAt, ReconciledBy = actor
+        };
+    }
+
+    public bool MatchesFeeReceipt(SessionFee fee) =>
+        !IsDeleted && FeeId == fee.Id && ReconciliationStatus == ReconciliationStatus.MATCHED &&
+        AmountReceived == fee.Amount && BankAccountId.HasValue && BankAccountId == fee.QrBankAccountId &&
+        (ProviderTransactionId.HasValue || IsManualReceipt);
+
+    public bool IsManualReceipt => ProviderTransactionId is null && ReasonCode == ManualBankReceipt &&
+        TransferType == "in" && ReconciledAt.HasValue && ReconciledBy.HasValue;
+
     public PaymentReconciliationEvidence? GetEvidence() =>
         ProviderTransactionId is long id && Gateway is string gateway && TransferType is string direction
             ? new(id, gateway, RecipientAccount, SubAccount, direction, AmountReceived, TransactionTime, ReferenceCode, TransferContent)
@@ -133,6 +156,19 @@ public class BankTransaction : AggregateRoot<Guid>
         ReconciliationStatus = ReconciliationStatus.MATCHED;
         ReconciledAt = now;
         ReconciledBy = actor;
+        ReasonCode = null;
+        return true;
+    }
+
+    public bool ConfirmExpense(Guid? actor, string? note, DateTime now)
+    {
+        if (ProviderTransactionId is null || TransferType != "out" || FeeId.HasValue ||
+            ReconciliationStatus != ReconciliationStatus.MANUAL_CHECK)
+            return false;
+        ReconciliationStatus = ReconciliationStatus.MATCHED;
+        ReconciledAt = now;
+        ReconciledBy = actor;
+        ReconciliationNote = note;
         ReasonCode = null;
         return true;
     }
