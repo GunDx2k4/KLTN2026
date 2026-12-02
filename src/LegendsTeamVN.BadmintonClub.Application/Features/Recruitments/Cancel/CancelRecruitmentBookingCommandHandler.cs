@@ -62,6 +62,7 @@ public sealed class CancelRecruitmentBookingCommandHandler(
         }
 
         bookingRepository.Update(booking);
+        session.CloseAdvances("Khách đã hủy suất giao lưu.", now, userId.Value);
 
         if (priorities != null)
         {

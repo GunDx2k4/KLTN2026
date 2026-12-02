@@ -23,9 +23,10 @@ public sealed class SessionAdvanceRepository(BadmintonDbContext db) : ISessionAd
             throw new InvalidOperationException("Thiếu giao dịch khóa buổi.");
         var query = locked ? db.BadmintonSessions.FromSqlInterpolated(
             $"SELECT * FROM badminton_session WHERE id_session = {id} FOR UPDATE") : db.BadmintonSessions.AsNoTracking();
-        return await query.IgnoreQueryFilters()
+        return await query.IgnoreQueryFilters().IncludeGuestAdvancePricing(db, id)
             .Include(s => s.AdvancePayments.Where(a => !a.IsDeleted))
             .Include(s => s.Bookings.Where(b => !b.IsDeleted))
+            .Include(s => s.Recruitments.Where(r => !r.IsDeleted))
             .Include(s => s.Fees.Where(f => !f.IsDeleted)).AsSplitQuery()
             .SingleOrDefaultAsync(s => s.Id == id, ct);
     }
@@ -69,4 +70,15 @@ public sealed class SessionAdvanceRepository(BadmintonDbContext db) : ISessionAd
 
     public void Add(SessionAdvancePayment advance) => db.SessionAdvancePayments.Add(advance);
     public void Add(GroupLedger ledger) => db.GroupLedgers.Add(ledger);
+}
+
+internal static class GuestAdvancePricingQuery
+{
+    internal static IQueryable<BadmintonSession> IncludeGuestAdvancePricing(
+        this IQueryable<BadmintonSession> sessions, BadmintonDbContext db, Guid sessionId) => sessions
+        .Include(s => s.Group)
+        .ThenInclude(g => g.FeeRules.OrderByDescending(r => r.AppliedAt).ThenByDescending(r => r.Id).Take(1))
+        .Include(s => s.Group)
+        .ThenInclude(g => g.Members.Where(m => !m.IsDeleted && m.Status == ClubMemberStatus.ACTIVE &&
+            db.SessionBookings.Any(b => !b.IsDeleted && b.SessionId == sessionId && b.UserId == m.UserId)));
 }

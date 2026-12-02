@@ -22,7 +22,8 @@ public partial class SessionBooking
             throw new ArgumentException("Nguồn hủy không hợp lệ.");
         if (Status == BookingStatus.ABSENT) return;
         var allowed = releaseUnpaidDeposit
-            ? source == ReputationCancellationSource.Booking && session.CanReleaseUnpaidBooking(this, now)
+            ? source == (RecruitmentId.HasValue ? ReputationCancellationSource.Recruitment : ReputationCancellationSource.Booking)
+                && session.CanReleaseUnpaidBooking(this, now)
             : session.Status == SessionStatus.OPEN && Status is BookingStatus.CONFIRMED or BookingStatus.WAITING
                 && now < (source == ReputationCancellationSource.Booking ? session.DeadlineBooking : session.StartTime)
                 && (source != ReputationCancellationSource.Recruitment || RecruitmentId.HasValue && Status == BookingStatus.CONFIRMED);

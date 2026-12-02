@@ -60,10 +60,7 @@ public static class SettlementAllocationEngine
             if (!IsValidAmount(shuttleCost) || !IsValidAmount(totalCost))
                 return Fail("Settlement.AmountOutOfRange", "Tổng chi phí vượt giới hạn lưu trữ.");
 
-            var latestActiveRecruitment = session.Recruitments
-                .Where(r => !r.IsDeleted && r.Status is RecruitmentStatus.ACTIVE or RecruitmentStatus.FILLED)
-                .OrderByDescending(r => r.BroadcastAt)
-                .FirstOrDefault();
+            var latestActiveRecruitment = session.LatestActiveRecruitment();
             var resolved = new (AppUser User, GroupMember? Member, PriceType PriceType, bool IsFreeGuest)[bookings.Length];
             for (var index = 0; index < bookings.Length; index++)
             {
@@ -84,13 +81,7 @@ public static class SettlementAllocationEngine
                 {
                     Message = $"{priceType.Error.Message} Người chơi: {userId}."
                 });
-                var bookingRecruitment = booking.RecruitmentId is Guid recruitmentId
-                    ? session.Recruitments.FirstOrDefault(r => r.Id == recruitmentId && !r.IsDeleted)
-                    : null;
-                var effectiveRecruitment = latestActiveRecruitment ?? bookingRecruitment;
-                var isFreeGuest = rule.FeeMode == FeeMode.DYNAMIC &&
-                    priceType.Value == PriceType.GUEST &&
-                    effectiveRecruitment is { SharedCost: 0m };
+                var isFreeGuest = session.IsFreeGuest(rule.FeeMode, priceType.Value == PriceType.GUEST, booking, latestActiveRecruitment);
                 resolved[index] = (user, member, priceType.Value, isFreeGuest);
             }
 

@@ -62,8 +62,10 @@ public sealed class CancelBookingCommandHandler(
         var wasConfirmed = myBooking.Status == BookingStatus.CONFIRMED;
         var cancelledQueueOrder = myBooking.QueueOrder;
 
-        myBooking.CancelWithEvidence(session, userId.Value,
-            Domain.Services.ReputationCancellationSource.Booking, now, request.ReleaseUnpaidDeposit);
+        var source = request.ReleaseUnpaidDeposit && myBooking.RecruitmentId.HasValue
+            ? Domain.Services.ReputationCancellationSource.Recruitment
+            : Domain.Services.ReputationCancellationSource.Booking;
+        myBooking.CancelWithEvidence(session, userId.Value, source, now, request.ReleaseUnpaidDeposit);
         myBooking.UpdateQueueOrder(0);
         bookingRepository.Update(myBooking);
 

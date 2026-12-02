@@ -25,15 +25,28 @@ public partial class BadmintonSession
     }
 
     public bool CanAdvance(Guid user, DateTime now) => AdvanceEnabled && !IsDeleted && StartTime > now &&
-        Status is SessionStatus.OPEN or SessionStatus.LOCKED && HasActiveAdvanceBooking(user);
+        Status is SessionStatus.OPEN or SessionStatus.LOCKED && Bookings.Any(b =>
+            IsActiveAdvanceBooking(b, user) && !IsExemptFromAdvance(b));
 
-    public bool HasActiveAdvanceBooking(Guid user) => Bookings.Any(b =>
-        b.UserId == user && !b.IsDeleted && b.RecruitmentId == null &&
-        b.Status is BookingStatus.CONFIRMED or BookingStatus.CHECKED_IN);
+    public bool HasActiveAdvanceBooking(Guid user) => Bookings.Any(b => IsActiveAdvanceBooking(b, user));
+
+    private bool IsActiveAdvanceBooking(SessionBooking booking, Guid user) =>
+        booking.UserId == user && !booking.IsDeleted && (AdvanceAmount.HasValue || booking.RecruitmentId is null) &&
+        booking.Status is BookingStatus.CONFIRMED or BookingStatus.CHECKED_IN;
+
+    private bool IsExemptFromAdvance(SessionBooking booking)
+    {
+        var mode = Group?.FeeRules
+            .OrderByDescending(r => r.AppliedAt).ThenByDescending(r => r.Id).FirstOrDefault()?.FeeMode;
+        if (mode != FeeMode.DYNAMIC) return false;
+        var isGuest = Group?.Members.Any(m => !m.IsDeleted && m.Status == ClubMemberStatus.ACTIVE &&
+            m.UserId == booking.UserId && m.MemberType != "GUEST") != true;
+        return IsFreeGuest(FeeMode.DYNAMIC, isGuest, booking, LatestActiveRecruitment());
+    }
 
     public bool RequiresBookingDeposit(SessionBooking booking) =>
-        AdvanceEnabled && AdvanceAmount.HasValue && booking.RecruitmentId is null &&
-        booking.Status is BookingStatus.CONFIRMED or BookingStatus.NO_SHOW &&
+        AdvanceEnabled && AdvanceAmount.HasValue &&
+        booking.Status is BookingStatus.CONFIRMED or BookingStatus.NO_SHOW && !IsExemptFromAdvance(booking) &&
         !AdvancePayments.Any(a => !a.IsDeleted && a.UserId == booking.UserId && a.Status == SessionAdvanceStatus.RECEIVED);
 
     public bool CanReleaseUnpaidBooking(SessionBooking booking, DateTime now) =>

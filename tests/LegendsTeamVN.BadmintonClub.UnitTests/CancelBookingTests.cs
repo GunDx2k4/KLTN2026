@@ -57,10 +57,15 @@ public sealed class CancelBookingTests
         Assert.Equal(0, waiting.QueueOrder);
     }
 
-    [Fact]
-    public async Task ReleaseUnpaidDepositAfterDeadlineClosesDepositAndPromotesOnlyOnce()
+    [Theory]
+    [InlineData(false, ReputationCancellationSource.Booking)]
+    [InlineData(true, ReputationCancellationSource.Recruitment)]
+    public async Task ReleaseUnpaidDepositAfterDeadlineClosesDepositAndPromotesOnlyOnce(
+        bool recruited, ReputationCancellationSource source)
     {
         var (session, official, waiting, repo, handler) = Create(SessionStatus.LOCKED, Now.AddMinutes(-1));
+        if (recruited)
+            official.AssignRecruitment(Guid.NewGuid());
         var advance = AddDeposit(session, official);
         var command = new CancelBookingCommand(session.Id, ReleaseUnpaidDeposit: true);
 
@@ -69,7 +74,7 @@ public sealed class CancelBookingTests
         Assert.Equal(SessionAdvanceStatus.CLOSED, advance.Status);
         Assert.Equal(BookingStatus.ABSENT, official.Status);
         Assert.Equal(BookingStatus.CONFIRMED, waiting.Status);
-        Assert.Single(official.CancellationHistory);
+        Assert.Equal(source, Assert.Single(official.CancellationHistory).Source);
         repo.Verify(x => x.Update(waiting), Times.Once);
     }
 

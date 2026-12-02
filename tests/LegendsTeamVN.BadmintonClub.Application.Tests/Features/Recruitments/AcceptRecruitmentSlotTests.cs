@@ -3,6 +3,7 @@ using LegendsTeamVN.BadmintonClub.Application.Features.Recruitments.Join;
 using LegendsTeamVN.BadmintonClub.Application.Tests.Common;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
+using LegendsTeamVN.BadmintonClub.Domain.Services;
 using LegendsTeamVN.BadmintonClub.Persistence.Repositories;
 using LegendsTeamVN.Core.Identity.Abstractions;
 using NSubstitute;
@@ -12,6 +13,57 @@ namespace LegendsTeamVN.BadmintonClub.Application.Tests.Features.Recruitments;
 
 public class AcceptRecruitmentSlotTests
 {
+    [Theory]
+    [InlineData(FeeMode.DYNAMIC, 0, false, false)]
+    [InlineData(FeeMode.DYNAMIC, 60000, false, true)]
+    [InlineData(FeeMode.DYNAMIC, 0, true, true)]
+    [InlineData(FeeMode.FIXED, 0, false, true)]
+    public async Task GuestDepositFollowsRecruitmentPricingAfterPromotion(
+        FeeMode mode, int sharedCost, bool member, bool requiresDeposit)
+    {
+        await using var db = TestDbContextFactory.Create();
+        var now = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+        var club = new ClubGroup("CLB test", isActive: true, code: "CLB-TEST");
+        var guest = new AppUser(Guid.NewGuid(), "Người giao lưu");
+        var session = new BadmintonSession(club.Id, "Buổi test", now.AddMinutes(30), now.AddHours(2), courtLocation: "Sân");
+        var rule = new GroupFeeRule(club.Id, mode, guestFee: 60_000m);
+        Assert.True(session.ConfigureAdvance(true, 50_000m, rule).IsSuccess);
+        var recruitment = new GuestRecruitment(session.Id, slotsNeeded: 1, sharedCost: sharedCost);
+        var booking = new SessionBooking(session.Id, guest.Id, recruitment.Id, BookingStatus.WAITING, 1);
+        db.AddRange(club, guest, session, rule, recruitment, booking);
+        if (member)
+            db.Add(new GroupMember(club.Id, guest.Id, Guid.NewGuid(), "DAILY"));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var repo = new SessionAdvanceRepository(db);
+        var loaded = (await repo.LoadSessionAsync(session.Id, false, default))!;
+        var place = Assert.Single(loaded.Bookings);
+        Assert.False(loaded.CanAdvance(guest.Id, now));
+        Assert.False(loaded.RequiresBookingDeposit(place));
+        if (requiresDeposit)
+            Assert.Equal("Advance.PromotionRequired", loaded.AdmitWalkIn(guest.Id, Guid.NewGuid(), now).Error.Code);
+        place.UpdateStatus(BookingStatus.CONFIRMED);
+        Assert.Equal(requiresDeposit, loaded.CanAdvance(guest.Id, now));
+        Assert.Equal(requiresDeposit, loaded.CanReleaseUnpaidBooking(place, now));
+        Assert.Equal(requiresDeposit, loaded.RequiresBookingDeposit(place));
+        if (requiresDeposit)
+        {
+            Assert.Equal("Advance.DepositRequired",
+                loaded.ChangeAttendance(guest.Id, BookingStatus.CHECKED_IN, Guid.NewGuid(), now).Error.Code);
+            var bankId = Guid.NewGuid();
+            var advance = new SessionAdvancePayment(loaded, guest.Id, bankId, 50_000m,
+                "UNG 123456789AAA 123456789BBB", "vietqr");
+            loaded.AdvancePayments.Add(advance);
+            var receipt = BankTransaction.Receive(bankId, new PaymentReconciliationEvidence(
+                91, "Test", "1234567", null, "in", 50_000m, now, "TEST-091", advance.PaymentCode));
+            Assert.True(receipt.ConfirmAdvance(advance, loaded, now, null));
+            Assert.False(loaded.CanReleaseUnpaidBooking(place, now));
+        }
+
+        Assert.True(loaded.ChangeAttendance(guest.Id, BookingStatus.CHECKED_IN, Guid.NewGuid(), now).IsSuccess);
+    }
+
     [Fact]
     public async Task Handle_WhenLastSlotAccepted_ShouldCreateConfirmedBookingAndSetRecruitmentStatusFilled()
     {

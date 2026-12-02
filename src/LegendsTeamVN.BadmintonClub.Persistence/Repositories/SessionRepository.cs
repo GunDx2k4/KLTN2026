@@ -145,6 +145,9 @@ public class SessionRepository(BadmintonDbContext dbContext)
             await DbContext.Entry(session).Collection(s => s.AdvancePayments).Query().Where(a => !a.IsDeleted).LoadAsync(cancellationToken);
         await DbContext.Entry(session).Collection(s => s.Recruitments).Query()
             .Where(r => !r.IsDeleted).LoadAsync(cancellationToken);
+        if (forUpdate && session.AdvanceEnabled && session.AdvanceAmount.HasValue && session.Recruitments.Count > 0)
+            await DbContext.BadmintonSessions.Where(s => s.Id == sessionId)
+                .IncludeGuestAdvancePricing(DbContext, sessionId).AsSplitQuery().LoadAsync(cancellationToken);
         return session;
     }
 

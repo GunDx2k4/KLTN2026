@@ -282,9 +282,12 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         var booking = Bookings.FirstOrDefault(b => b.UserId == userId);
         if (booking is { IsDeleted: false, Status: BookingStatus.CHECKED_IN }) return Result.Success(booking);
         if (AdvanceEnabled && AdvanceAmount.HasValue &&
-            booking is { IsDeleted: false, Status: BookingStatus.WAITING, RecruitmentId: null })
+            booking is { IsDeleted: false } &&
+            (booking.Status == BookingStatus.WAITING ||
+             booking.RecruitmentId.HasValue && booking.Status == BookingStatus.ABSENT) &&
+            !IsExemptFromAdvance(booking))
             return Result.Failure<SessionBooking>(Error.Conflict("Advance.PromotionRequired",
-                "Hãy đưa người chơi từ hàng chờ vào suất chính để họ đóng cọc trước khi điểm danh."));
+                "Người chơi cần có suất chính để đóng cọc trước khi điểm danh."));
         if (booking is { IsDeleted: false } && RequiresBookingDeposit(booking))
             return Result.Failure<SessionBooking>(DepositRequired());
         if (!HasAttendanceRoom(booking))
@@ -310,6 +313,14 @@ public partial class BadmintonSession : AggregateRoot<Guid>
 
     private static Error DepositRequired() =>
         Error.Conflict("Advance.DepositRequired", "Suất chính cần được xác nhận đã đóng cọc trước khi điểm danh.");
+
+    internal GuestRecruitment? LatestActiveRecruitment() =>
+        Recruitments.Where(r => !r.IsDeleted && r.Status is RecruitmentStatus.ACTIVE or RecruitmentStatus.FILLED)
+            .OrderByDescending(r => r.BroadcastAt).FirstOrDefault();
+
+    internal bool IsFreeGuest(FeeMode mode, bool isGuest, SessionBooking booking, GuestRecruitment? activeRecruitment) =>
+        mode == FeeMode.DYNAMIC && isGuest &&
+        (activeRecruitment ?? Recruitments.FirstOrDefault(r => r.Id == booking.RecruitmentId && !r.IsDeleted)) is { SharedCost: 0m };
 
     public int RemainingRecruitmentSlots(GuestRecruitment recruitment)
     {
