@@ -5,11 +5,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LegendsTeamVN.BadmintonClub.Presentation.Exceptions;
 
-internal sealed class MonthlyMembershipConflictExceptionHandler : IExceptionHandler
+internal sealed class LedgerWriteConflictExceptionHandler : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
     {
-        if (exception is not LedgerWriteConflictException conflict || !context.Request.Path.Value!.Contains("/monthly-membership", StringComparison.OrdinalIgnoreCase)) return false;
+        if (exception is not LedgerWriteConflictException conflict || context.Request.Path.Value is not string path ||
+            !(path.Contains("/ledger", StringComparison.OrdinalIgnoreCase) ||
+              path.Contains("/monthly-membership", StringComparison.OrdinalIgnoreCase)))
+            return false;
         context.Response.StatusCode = StatusCodes.Status409Conflict;
         var problem = new ProblemDetails { Status = StatusCodes.Status409Conflict, Title = "Xung đột cập nhật", Detail = conflict.Message };
         problem.Extensions["code"] = conflict.Code;
