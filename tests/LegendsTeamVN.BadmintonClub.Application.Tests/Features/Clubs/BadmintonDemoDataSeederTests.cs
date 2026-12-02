@@ -44,8 +44,16 @@ public class BadmintonDemoDataSeederTests
         clubs.Should().HaveCount(6);
 
         var bankAccounts = await db.GroupBankAccounts.ToListAsync();
-        bankAccounts.Should().HaveCount(6);
-        bankAccounts.All(b => !string.IsNullOrWhiteSpace(b.BankBin) && b.BankBin.Length == 6).Should().BeTrue();
+        bankAccounts.Should().BeEmpty();
+
+        var monthlySince = new DateTime(2026, 11, 30, 17, 0, 0, DateTimeKind.Utc);
+        var monthlyMembers = await db.GroupMembers.Where(m => m.MemberType == "MONTHLY").ToListAsync();
+        monthlyMembers.Should().OnlyContain(m => m.MonthlyMembershipSince == monthlySince && m.JoinedAt < monthlySince);
+        var latestSeededMonth = new[] { new DateOnly(2026, 12, 1), MonthlyContribution.CurrentMonth(DateTime.UtcNow) }.Max();
+        var latestExpiry = MonthlyContribution.PeriodEndUtc(latestSeededMonth);
+        monthlyMembers.Should().OnlyContain(m => m.MonthlyExpiryDate.HasValue && m.MonthlyExpiryDate.Value <= latestExpiry);
+        var joinedBeforeClub = await db.GroupMembers.AnyAsync(m => m.JoinedAt < m.Group.CreatedAt);
+        joinedBeforeClub.Should().BeFalse();
 
         var feeRules = await db.GroupFeeRules.ToListAsync();
         feeRules.Should().HaveCount(6);
@@ -74,6 +82,14 @@ public class BadmintonDemoDataSeederTests
         sessions.Should().Contain(s => s.Status == SessionStatus.OPEN && s.Bookings.Any(b => b.Status == BookingStatus.WAITING));
         sessions.Should().Contain(s => s.Status == SessionStatus.OPEN && s.Recruitments.Any(r => r.Status == RecruitmentStatus.ACTIVE));
         sessions.Should().Contain(s => s.Title == "Buổi mẫu đánh giá uy tín" && s.ReputationProcessingStatus == ReputationProcessingStatus.Finalized);
+        sessions.SelectMany(s => s.Bookings.Select(b => new { s.DeadlineBooking, b.BookedAt, b.CheckinAt }))
+            .Should().OnlyContain(b => b.BookedAt <= b.DeadlineBooking && (!b.CheckinAt.HasValue || b.BookedAt <= b.CheckinAt));
+        sessions.Where(s => s.PublishedAt.HasValue)
+            .Should().OnlyContain(s => s.PublishedFeeRuleAppliedAt <= s.StartTime && s.PublishedAt >= s.EndTime);
+        var completedIds = sessions.Where(s => s.Status == SessionStatus.COMPLETED).Select(s => s.Id).ToArray();
+        sessions.Where(s => completedIds.Contains(s.Id)).Should().OnlyContain(s => s.ReputationProcessingStatus == ReputationProcessingStatus.Finalized);
+        var reviewedSessions = await db.GroupReviews.Where(r => r.SessionId.HasValue).Select(r => r.SessionId!.Value).Distinct().ToListAsync();
+        reviewedSessions.Should().BeEquivalentTo(completedIds);
 
         var deputyRoles = await db.GroupRoles
             .Include(r => r.RolePermissions)

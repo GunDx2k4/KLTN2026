@@ -126,7 +126,7 @@ public sealed class IdentityDataSeeder(
         // 3. Ensure Default Users with @l7ungdz.id.vn exist with password 'admin'
         var defaultUsers = new (string UserName, string Email, string Password, string[] Roles)[]
         {
-            ("admin", "admin@l7ungdz.id.vn", "admin", new[] { "Admin" }),
+            ("admin@l7ungdz.id.vn", "admin@l7ungdz.id.vn", "admin", new[] { "Admin" }),
             ("user1", "user1@l7ungdz.id.vn", "admin", new[] { "Admin", "User" }),
             ("user2", "user2@l7ungdz.id.vn", "admin", new[] { "User" }),
             ("user3", "user3@l7ungdz.id.vn", "admin", new[] { "User" }),
@@ -139,7 +139,7 @@ public sealed class IdentityDataSeeder(
 
         foreach (var userInfo in defaultUsers)
         {
-            var existingUser = await userManager.FindByEmailAsync(userInfo.Email) 
+            var existingUser = await userManager.FindByEmailAsync(userInfo.Email)
                             ?? await userManager.FindByNameAsync(userInfo.UserName);
 
             if (existingUser == null)
