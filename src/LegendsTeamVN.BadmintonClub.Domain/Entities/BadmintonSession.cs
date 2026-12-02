@@ -253,6 +253,8 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         if (booking.Status == status) return Result.Success();
         if (status == BookingStatus.CHECKED_IN)
         {
+            if (RequiresBookingDeposit(booking))
+                return Result.Failure(DepositRequired());
             if (!HasAttendanceRoom(booking))
                 return Result.Failure(Error.Conflict("Attendance.CapacityReached", "Buổi chơi đã đủ sức chứa."));
             booking.MarkPresent(actorId, now);
@@ -279,6 +281,12 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         if (allowed.IsFailure) return Result.Failure<SessionBooking>(allowed.Error);
         var booking = Bookings.FirstOrDefault(b => b.UserId == userId);
         if (booking is { IsDeleted: false, Status: BookingStatus.CHECKED_IN }) return Result.Success(booking);
+        if (AdvanceEnabled && AdvanceAmount.HasValue &&
+            booking is { IsDeleted: false, Status: BookingStatus.WAITING, RecruitmentId: null })
+            return Result.Failure<SessionBooking>(Error.Conflict("Advance.PromotionRequired",
+                "Hãy đưa người chơi từ hàng chờ vào suất chính để họ đóng cọc trước khi điểm danh."));
+        if (booking is { IsDeleted: false } && RequiresBookingDeposit(booking))
+            return Result.Failure<SessionBooking>(DepositRequired());
         if (!HasAttendanceRoom(booking))
             return Result.Failure<SessionBooking>(Error.Conflict("Attendance.CapacityReached", "Buổi chơi đã đủ sức chứa."));
         if (booking is null)
@@ -299,6 +307,9 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         return CanEditAttendance(now) ? Result.Success() : Result.Failure(Error.Conflict("Attendance.Closed",
             "Chỉ được điểm danh từ 1 giờ trước khi bắt đầu đến trước giờ kết thúc, khi buổi chưa chốt chi phí hoặc hoàn thành."));
     }
+
+    private static Error DepositRequired() =>
+        Error.Conflict("Advance.DepositRequired", "Suất chính cần được xác nhận đã đóng cọc trước khi điểm danh.");
 
     public int RemainingRecruitmentSlots(GuestRecruitment recruitment)
     {
@@ -415,6 +426,9 @@ public partial class BadmintonSession : AggregateRoot<Guid>
             return Result.Failure(Error.Conflict("Settlement.Closed", "Buổi chơi đã đóng hoàn toàn, không thể phát hành lại."));
         if (!allowRepublish && (PublishedPreviewId.HasValue || Fees.Count > 0 || Status is SessionStatus.CALCULATED))
             return Result.Failure(Error.Conflict("Settlement.AlreadyPublished", "Buổi chơi đã đóng hoặc đã có khoản thu, không thể phát hành lại."));
+        if (allowRepublish && PublishedPreviewId.HasValue && AdvancePayments.Any(a => !a.IsDeleted &&
+                (a.Status is SessionAdvanceStatus.REVIEW or SessionAdvanceStatus.REFUNDED || a.RefundOperatorId.HasValue)))
+            return Result.Failure(Error.Conflict("Settlement.AdvanceInProgress", "Khoản cọc đang đối soát hoặc đã được xử lý hoàn tiền."));
         if (!allowRepublish && (Status is not (SessionStatus.OPEN or SessionStatus.LOCKED or SessionStatus.PLAYING) || !CanTransitionTo(SessionStatus.CALCULATED)))
             return Result.Failure(Error.Conflict("Session.InvalidTransition", "Trạng thái buổi chơi không cho phép phát hành khoản thu."));
         if (!allowRepublish && utcNow < utcEnd && Status is not (SessionStatus.PLAYING or SessionStatus.LOCKED))
@@ -438,7 +452,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         {
             if (PublishedPreviewId == previewId && PublishedRequestHash == requestHash && PublishedBy == actorId)
                 return Result.Success();
-            if (!allowRepublish || AdvancePayments.Any(a => a.Status is SessionAdvanceStatus.REVIEW or SessionAdvanceStatus.REFUNDED || a.RefundOperatorId.HasValue))
+            if (!allowRepublish)
                 return Result.Failure(Error.Conflict("Settlement.AlreadyPublished", "Buổi chơi đã phát hành khoản thu từ một yêu cầu khác."));
         }
         var calculated = SettlementAllocationEngine.Calculate(this, rule, users, memberships, costs, adjustments,
@@ -493,7 +507,7 @@ public partial class BadmintonSession : AggregateRoot<Guid>
         foreach (var advance in AdvancePayments.Where(a => !a.IsDeleted))
         {
             var memberFee = allocation.Members.FirstOrDefault(m => m.UserId == advance.UserId);
-            if (advance.Status == SessionAdvanceStatus.RECEIVED)
+            if (advance.CanAllocate)
                 advance.Allocate(memberFee?.FinalAmount ?? 0m, "Khoản ứng còn dư sau chốt phí.", now);
             else advance.Close("Buổi đã chốt sổ.", now);
         }

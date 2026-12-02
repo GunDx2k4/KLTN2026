@@ -40,7 +40,7 @@ public sealed record AdvanceReportCommand(Guid SessionId) : ICommand<AdvancePaym
 public sealed record AdvanceAccountCommand(Guid SessionId, string Bank, string Account, string Holder) : ICommand<AdvancePaymentView>;
 public sealed record AdvanceReviewCommand(Guid GroupId, Guid AdvanceId, Guid? TransactionId, bool Dismiss) : ICommand<AdvancePaymentView>;
 public sealed record AdvanceRefundCommand(Guid GroupId, Guid AdvanceId, bool Claim, decimal Amount, string? Reference,
-    string? Evidence) : ICommand<AdvancePaymentView>;
+    string? Evidence, bool CancelProcessing = false) : ICommand<AdvancePaymentView>;
 
 public sealed class AdvancePaymentService(ISessionAdvanceRepository repo, ICurrentUserService current,
     IGroupAuthorizationService auth, IPaymentRepository fees, IReconciliationRepository reconciliation,
@@ -90,11 +90,11 @@ public sealed class AdvancePaymentService(ISessionAdvanceRepository repo, ICurre
         if (session is null) return Fail(NotFound());
         var (rule, member, gender) = await repo.GetPolicyAsync(session.GroupId, user, ct);
         var now = Now;
-        var allowed = member is not null && session.CanAdvance(user, now);
+        var allowed = (member is not null || session.AdvanceAmount.HasValue) && session.CanAdvance(user, now);
         var existing = session.AdvancePayments.SingleOrDefault(a => a.UserId == user);
         if (existing is not null)
         {
-            allowed &= now < existing.ExpiresAt && existing.Status == SessionAdvanceStatus.OPEN;
+            allowed &= now < existing.ExpiresAt && (existing.Status == SessionAdvanceStatus.OPEN || existing.CanReopen);
             if (allowed)
             {
                 var activeBanks = await fees.GetActiveBanksAsync(session.GroupId, false, ct);
@@ -102,12 +102,18 @@ public sealed class AdvancePaymentService(ISessionAdvanceRepository repo, ICurre
                     activeBanks.Count == 1 && activeBanks[0].Id == existing.BankAccountId &&
                     await credentials.GetAsync(existing.BankAccountId, ct) is not null;
             }
+            if (allowed && existing.CanReopen)
+            {
+                if (!create)
+                    return Result.Success(AdvancePaymentView.Map(existing, now, true, own: true) with { Status = "AVAILABLE" });
+                existing.Reopen();
+            }
             return Result.Success(AdvancePaymentView.Map(existing, now, allowed, own: true));
         }
-        if (!allowed || rule is null || member is null ||
-            !BadmintonSession.ValidAdvanceAmount(session.QuoteAdvance(rule, member, gender)))
+        if (!allowed || rule is null)
             return Fail(NotFound());
-        var amount = session.QuoteAdvance(rule, member, gender);
+        var amount = session.AdvanceAmount ?? (member is null ? 0m : session.QuoteAdvance(rule, member, gender));
+        if (!BadmintonSession.ValidAdvanceAmount(amount)) return Fail(NotFound());
         var banks = await fees.GetActiveBanksAsync(session.GroupId, false, ct);
         if (!options.CurrentValue.Enabled || !options.CurrentValue.WritesEnabled ||
             banks.Count != 1 || await credentials.GetAsync(banks[0].Id, ct) is null)
@@ -177,6 +183,11 @@ public sealed class AdvancePaymentService(ISessionAdvanceRepository repo, ICurre
         var session = await GetClubSession(request.GroupId, request.AdvanceId, ct);
         var advance = session?.AdvancePayments.SingleOrDefault(a => a.Id == request.AdvanceId);
         if (advance is null) return Fail(NotFound());
+        if (request.CancelProcessing)
+        {
+            var cancelled = advance.CancelRefundProcessing(actor);
+            return cancelled.IsFailure ? Fail(cancelled.Error) : Result.Success(AdvancePaymentView.Map(advance, Now, false, actor));
+        }
         var reference = (request.Reference ?? "").Trim().ToUpperInvariant();
         if (!request.Claim && await repo.HasRefundReferenceAsync(request.GroupId, reference, advance.Id, ct))
             return Fail(Error.Conflict("Advance.DuplicateRefund", "Mã giao dịch hoàn đã dùng."));

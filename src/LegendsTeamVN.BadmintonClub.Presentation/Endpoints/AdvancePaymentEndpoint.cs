@@ -38,10 +38,10 @@ public sealed class AdvancePaymentEndpoint : EndpointGroupBase
         club.MapPost("{advanceId:guid}/review", async (Guid groupId, Guid advanceId, AdvanceReviewInput body, ISender sender, CancellationToken ct) =>
             (await sender.Send(new AdvanceReviewCommand(groupId, advanceId, body.TransactionId, body.Dismiss), ct)).Match(onSuccess: value => Results.Ok(value)));
         club.MapPost("{advanceId:guid}/refund", async (Guid groupId, Guid advanceId, AdvanceRefundInput body, ISender sender, CancellationToken ct) =>
-            (await sender.Send(new AdvanceRefundCommand(groupId, advanceId, body.Claim, body.Amount, body.Reference, body.Evidence), ct)).Match(onSuccess: value => Results.Ok(value)));
+            (await sender.Send(new AdvanceRefundCommand(groupId, advanceId, body.Claim, body.Amount, body.Reference, body.Evidence, body.CancelProcessing), ct)).Match(onSuccess: value => Results.Ok(value)));
     }
 
     public sealed record AdvanceAccountInput(string Bank, string Account, string Holder);
     public sealed record AdvanceReviewInput(Guid? TransactionId, bool Dismiss);
-    public sealed record AdvanceRefundInput(bool Claim, decimal Amount, string? Reference, string? Evidence);
+    public sealed record AdvanceRefundInput(bool Claim, decimal Amount, string? Reference, string? Evidence, bool CancelProcessing = false);
 }
