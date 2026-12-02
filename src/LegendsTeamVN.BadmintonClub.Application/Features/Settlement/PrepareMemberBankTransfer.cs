@@ -12,7 +12,7 @@ namespace LegendsTeamVN.BadmintonClub.Application.Features.Settlement;
 
 public sealed record PrepareMemberBankTransferCommand(Guid SessionId, Guid UserId) : ICommand<SessionSettlementResponse>;
 
-public sealed class PrepareMemberBankTransferHandler(ISessionRepository sessions, IPaymentRepository payments,
+public sealed class PrepareMemberBankTransferCommandHandler(ISessionRepository sessions, IPaymentRepository payments,
     ICurrentUserService currentUser, IOptionsMonitor<PaymentsOptions> options, IVietQrPayloadGenerator generator, TimeProvider clock)
     : ICommandHandler<PrepareMemberBankTransferCommand, SessionSettlementResponse>
 {
