@@ -100,8 +100,7 @@ public class BankTransaction : AggregateRoot<Guid>
 
     public bool MatchesFeeReceipt(SessionFee fee) =>
         !IsDeleted && FeeId == fee.Id && ReconciliationStatus == ReconciliationStatus.MATCHED &&
-        AmountReceived == fee.Amount && BankAccountId.HasValue &&
-        (fee.QrBankAccountId is not Guid feeBankAccountId || BankAccountId == feeBankAccountId) &&
+        AmountReceived == fee.Amount && BankAccountId.HasValue && BankAccountId == fee.QrBankAccountId &&
         (ProviderTransactionId.HasValue || IsManualReceipt);
 
     public bool IsManualReceipt => ProviderTransactionId is null && ReasonCode == ManualBankReceipt &&

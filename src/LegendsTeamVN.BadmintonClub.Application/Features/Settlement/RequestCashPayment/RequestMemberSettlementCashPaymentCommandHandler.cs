@@ -22,9 +22,7 @@ public sealed class RequestMemberSettlementCashPaymentCommandHandler(
         if (session is null)
             return Result.Failure<SessionSettlementResponse>(Error.NotFound("Session.NotFound", "Không tìm thấy buổi chơi."));
 
-        var isSelf = actor == request.UserId;
-        var canManage = !isSelf && await sessions.CanManageFinanceAsync(session.GroupId, actor, ct);
-        if (!isSelf && !canManage)
+        if (actor != request.UserId)
             return Result.Failure<SessionSettlementResponse>(Error.Forbidden("Settlement.Forbidden", "Bạn chỉ có thể gửi yêu cầu tiền mặt cho chính mình."));
 
         var fee = session.Fees.FirstOrDefault(f => f.UserId == request.UserId && !f.IsDeleted);

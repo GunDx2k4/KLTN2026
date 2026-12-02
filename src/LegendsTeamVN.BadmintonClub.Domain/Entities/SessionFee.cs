@@ -66,6 +66,9 @@ public class SessionFee : AggregateRoot<Guid>
             {
                 return LegendsTeamVN.Core.Utilities.Results.Result.Success();
             }
+            if (method == Enums.PaymentMethod.BANK_TRANSFER && PaymentMethod == Enums.PaymentMethod.CASH &&
+                PaymentProgress == Enums.PaymentProgress.CASH_CONFIRMATION_REQUESTED)
+                return LegendsTeamVN.Core.Utilities.Results.Result.Success();
             return PaymentFailure("PaymentMethodLocked", "Khoản thu đã chọn phương thức thanh toán khác.");
         }
         return LegendsTeamVN.Core.Utilities.Results.Result.Success();
@@ -76,6 +79,11 @@ public class SessionFee : AggregateRoot<Guid>
         var valid = ValidatePaymentRequest(Enums.PaymentMethod.CASH);
         if (valid.IsFailure) return valid;
         if (PaymentRequestId.HasValue && PaymentMethod == Enums.PaymentMethod.CASH) return valid;
+        if (PaymentMethod == Enums.PaymentMethod.BANK_TRANSFER && PaymentProgress == Enums.PaymentProgress.QR_READY)
+        {
+            var replacement = Guid.NewGuid().ToString("N").ToUpperInvariant();
+            PaymentCode = $"CLB {replacement[..12]} {replacement[12..24]}";
+        }
         QrCodePayload = string.Empty;
         QrBankAccountId = null;
         QrBankBin = null;
@@ -94,7 +102,7 @@ public class SessionFee : AggregateRoot<Guid>
     public LegendsTeamVN.Core.Utilities.Results.Result PrepareBankTransfer(PaymentBankSnapshot bank, string payload, DateTime now)
     {
         var valid = ValidateBankTransferPreparation();
-        if (valid.IsFailure || PaymentRequestId.HasValue) return valid;
+        if (valid.IsFailure || PaymentRequestId.HasValue && PaymentMethod == Enums.PaymentMethod.BANK_TRANSFER) return valid;
         if (bank is null || !bank.IsValid || string.IsNullOrWhiteSpace(payload))
             return PaymentFailure("InvalidQrInput", "Thông tin tạo mã thanh toán không hợp lệ.");
         PaymentMethod = Enums.PaymentMethod.BANK_TRANSFER;

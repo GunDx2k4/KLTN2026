@@ -110,15 +110,14 @@ public sealed class PaymentReconciliationTests
     }
 
     [Fact]
-    public void PublishedFeeWithoutPreparedSnapshotConfirmsWithExactCode()
+    public void PublishedFeeWithoutPreparedSnapshotRequiresQrPreparation()
     {
         var (session, fee, bank) = Prepared(false);
         var evidence = Evidence(fee.PaymentCode);
-        Assert.Equal(PaymentReconciliationDecision.MATCHED,
+        Assert.Equal(PaymentReconciliationDecision.QR_NOT_PREPARED,
             fee.ConfirmBankPayment(session, bank, "Vietcombank", evidence, Now));
-        Assert.Equal(PaymentStatus.PAID, fee.PaymentStatus);
-        Assert.Equal(PaymentMethod.BANK_TRANSFER, fee.PaymentMethod);
-        Assert.Equal(Now, fee.PaidAt);
+        Assert.Equal(PaymentStatus.UNPAID, fee.PaymentStatus);
+        Assert.Null(fee.PaidAt);
     }
 
     [Fact]

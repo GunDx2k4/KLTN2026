@@ -14,6 +14,27 @@ namespace LegendsTeamVN.BadmintonClub.Application.Tests.Features.Ledger;
 public sealed class LedgerReadFilterTests
 {
     [Fact]
+    public async Task PendingExpensesAreFilteredAndPagedWithLedgerEntries()
+    {
+        await using var db = OpenInMemory();
+        var group = new ClubGroup(groupName: "CLB");
+        var actor = Guid.NewGuid();
+        var pending = ClubBankOutflow.Create(group.Id, Guid.NewGuid(), actor, Guid.NewGuid(), 10000,
+            LedgerCategory.COURT_RENT, "Tiền sân", null, "MBBank", "123456", "Nguoi nhan", new DateTime(2100, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var entry = new GroupLedger(group.Id, actor, TransactionType.OUTFLOW, LedgerCategory.OTHER, 5000, "Khác");
+        db.AddRange(group, pending, entry);
+        await db.SaveChangesAsync();
+        var repo = new LedgerReadRepository(db, TimeProvider.System);
+        var first = await repo.ListTransactionsAsync(group.Id, actor, new(Type: TransactionType.OUTFLOW, PageSize: 1), default);
+        var second = await repo.ListTransactionsAsync(group.Id, actor, new(Type: TransactionType.OUTFLOW, Page: 2, PageSize: 1), default);
+        Assert.Equal(2, first.Total);
+        Assert.Equal("PENDING", Assert.Single(first.Items).OutflowStatus);
+        Assert.Equal(entry.Id, Assert.Single(second.Items).LedgerId);
+        Assert.Empty((await repo.ListTransactionsAsync(group.Id, actor, new(Type: TransactionType.INFLOW), default)).Items);
+        Assert.Empty((await repo.ListTransactionsAsync(group.Id, actor, new(Category: LedgerCategory.SHUTTLE_EXPENSE), default)).Items);
+        Assert.Empty((await repo.ListTransactionsAsync(group.Id, actor, new(OnlyMine: true), default)).Items);
+    }
+    [Fact]
     public async Task TransactionMonthFilterUsesSourcePeriodAndPreservesGroupPersonalAndPagingFilters()
     {
         await using var db = OpenInMemory();

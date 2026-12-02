@@ -375,6 +375,12 @@ public class SessionEndpoint : EndpointGroupBase
             .WithName("RequestMemberSettlementCashPayment")
             .WithSummary("Báo thanh toán tiền mặt cho buổi chơi (FR18-FR20)")
             .Produces<SessionSettlementResponse>();
+        fr18Group.MapPost("{sessionId:guid}/settlement/members/{userId:guid}/bank-transfer",
+            async (Guid sessionId, Guid userId, ISender sender, CancellationToken ct) =>
+                (await sender.Send(new Application.Features.Settlement.PrepareMemberBankTransferCommand(sessionId, userId), ct))
+                    .Match(onSuccess: data => Results.Ok(data)))
+            .WithName("PrepareMemberSettlementBankTransfer")
+            .Produces<SessionSettlementResponse>();
     }
 
     // --- FR13 Handlers ---

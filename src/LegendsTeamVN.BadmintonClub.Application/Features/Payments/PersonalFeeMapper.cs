@@ -26,6 +26,8 @@ internal static class PersonalFeeMapper
                 }
                 actions.Add("BANK_TRANSFER");
             }
+            else if (f.PaymentMethod == PaymentMethod.CASH && f.PaymentProgress == PaymentProgress.CASH_CONFIRMATION_REQUESTED)
+                actions.Add("BANK_TRANSFER");
             if (f.PaymentMethod == PaymentMethod.BANK_TRANSFER && f.PaymentRequestId.HasValue &&
                 f.PaymentProgress == PaymentProgress.QR_READY && !string.IsNullOrWhiteSpace(f.QrCodePayload)) actions.Add("TRANSFER_NOTICE");
         }

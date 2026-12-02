@@ -68,6 +68,8 @@ public sealed class LedgerReadTests
         Assert.Equal(1, mine.Total);
         Assert.Equal(ids.User, mine.Items.Single().ContributorId);
         Assert.Equal(actor.Id, mine.Items.Single().ActorId);
+        Assert.Equal((await db.AppUsers.SingleAsync(u => u.Id == ids.User)).FullName, mine.Items.Single().DisplayName);
+        Assert.Null((await repository.ListTransactionsAsync(ids.Group, ids.User, new(), default)).Items.Single(x => x.LedgerId == expense.Id).DisplayName);
         Assert.Empty((await repository.ListTransactionsAsync(ids.Group, actor.Id, new(OnlyMine: true), default)).Items);
         var overview = await repository.GetOverviewAsync(ids.Group, new(FromUtc: DateTime.UtcNow.AddDays(1)), default);
         Assert.Equal(40000m, overview.AvailableBalance);
@@ -146,6 +148,7 @@ public sealed class LedgerReadTests
         Assert.Equal(50000m, updated.DebtTotal);
         var contributions = await repository.ListTransactionsAsync(ids.Group, ids.User, new(OnlyMine: true), default);
         Assert.Equal(monthly.Id, contributions.Items.Single().MonthlyContributionId);
+        Assert.Equal(user.FullName, contributions.Items.Single().DisplayName);
     }
 }
 
