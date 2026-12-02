@@ -22,7 +22,7 @@ public sealed class ReputationReadRepository(BadmintonDbContext db) : IReputatio
     }
     public async Task<IReadOnlyList<Guid>> FindDueAsync(DateTime cutover, DateTime now, int batch, IReadOnlyList<Guid> excluded, CancellationToken ct) =>
         await db.BadmintonSessions.AsNoTracking().Where(s => !s.IsDeleted && s.Group.IsActive && !s.Group.IsDeleted &&
-            s.StartTime >= cutover && s.EndTime <= now && s.Status == SessionStatus.COMPLETED &&
+            s.StartTime >= cutover && (s.CompletedAt ?? s.EndTime) <= now && s.Status == SessionStatus.COMPLETED &&
             s.ReputationProcessingStatus != ReputationProcessingStatus.Finalized &&
             (s.ReputationNextAttemptAt == null || s.ReputationNextAttemptAt <= now) && !excluded.Contains(s.Id))
             .OrderBy(s => s.ReputationNextAttemptAt).ThenBy(s => s.EndTime).ThenBy(s => s.Id).Take(batch).Select(s => s.Id).ToListAsync(ct);

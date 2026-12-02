@@ -25,6 +25,29 @@ public sealed class ReputationReadinessTests
     }
 
     [Fact]
+    public void EarlyCompletionCanFinalizeBeforeScheduledEndOncePaymentIsVerified()
+    {
+        var completedAt = End.AddHours(-1);
+        var session = CreatePublished(100, completedAt);
+        var fee = Assert.Single(session.Fees);
+        var quality = new QualitySessionEvidence(0, 0, 0, 0, 1, 0);
+        Assert.Equal(completedAt, session.CompletedAt);
+        Assert.False(session.AssessReputation(quality, [fee], [], [], completedAt));
+        Assert.Equal(ReputationProcessingStatus.Pending, session.ReputationProcessingStatus);
+        Assert.Empty(session.DomainEvents.OfType<SessionFinancialReconciledDomainEvent>());
+
+        var receivedAt = completedAt.AddMinutes(1);
+        fee.ConfirmCashPayment(session, Guid.NewGuid(), receivedAt);
+        var receipt = GroupLedger.CreateSessionFeeReceipt(session, fee);
+        Assert.Throws<InvalidOperationException>(() =>
+            session.CaptureReputationSnapshot(quality, [fee], [receipt], [], completedAt.AddSeconds(-1)));
+        Assert.True(session.AssessReputation(quality, [fee], [receipt], [], receivedAt));
+        Assert.Equal(ReputationProcessingStatus.Finalized, session.ReputationProcessingStatus);
+        Assert.Equal(2m, session.Bookings.Single().ReputationRawDelta);
+        Assert.Single(session.DomainEvents.OfType<SessionFinancialReconciledDomainEvent>());
+    }
+
+    [Fact]
     public void PaidCashRequiresExactlyOneMatchingReceipt()
     {
         var session = CreatePublished(100);
@@ -108,7 +131,7 @@ public sealed class ReputationReadinessTests
         Assert.Equal(2m, booking.ReputationRawDelta);
     }
 
-    private static BadmintonSession CreatePublished(decimal price)
+    private static BadmintonSession CreatePublished(decimal price, DateTime? completedAt = null)
     {
         var user = new AppUser(Guid.NewGuid(), "Player");
         var session = new BadmintonSession(Guid.NewGuid(), "UC20", End.AddHours(-2), End, "Court", courtCount: 1);
@@ -117,10 +140,15 @@ public sealed class ReputationReadinessTests
         session.Bookings.Add(booking);
         var rule = new GroupFeeRule(session.GroupId, FeeMode.FIXED, dailyMemberFee: price);
         var member = new GroupMember(session.GroupId, user.Id, Guid.NewGuid(), "DAILY");
+        if (completedAt.HasValue)
+            Assert.True(session.ChangeOperationalStatus(SessionStatus.LOCKED, false, user.Id, session.StartTime).IsSuccess);
         var result = session.PublishSettlement(rule, [user], [member], new(0, 0, 0, 0), [],
-            Guid.NewGuid(), new string('a', 64), user.Id, End);
+            Guid.NewGuid(), new string('a', 64), user.Id, completedAt ?? End);
         Assert.True(result.IsSuccess, result.Error.Message);
-        session.UpdateStatus(SessionStatus.COMPLETED);
+        if (completedAt.HasValue)
+            Assert.True(session.ChangeOperationalStatus(SessionStatus.COMPLETED, false, user.Id, completedAt.Value).IsSuccess);
+        else
+            session.UpdateStatus(SessionStatus.COMPLETED);
         return session;
     }
 }

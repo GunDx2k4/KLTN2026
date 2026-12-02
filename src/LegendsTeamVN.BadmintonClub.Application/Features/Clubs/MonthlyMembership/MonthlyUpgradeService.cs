@@ -20,7 +20,7 @@ public sealed record MonthlyUpgradeConditions(Guid UserId, string DisplayName, M
     Guid? RequestId, string? Status, DateTime? RequestedAt, string? RejectionReason,
     bool IsMonthlyMember = false, bool IsDowngradeRequest = false, bool CanDowngrade = false,
     decimal? MonthlyFee = null, decimal? CurrentMonthAmountDue = null, bool MonthlyBenefitsActive = false,
-    bool CanManagePlan = false)
+    bool CanManagePlan = false, bool CanWithdrawUpgrade = false)
 {
     public bool CanUpgrade => Blockers.Count == 0;
 }
@@ -31,6 +31,7 @@ public sealed record ReadMonthlyUpgradeConditionsQuery(Guid GroupId, Guid? UserI
 public sealed record ListPendingMonthlyUpgradesQuery(Guid GroupId, int Page = 1) : IQuery<MonthlyUpgradeQueue>;
 public sealed record MonthlyUpgradeQueue(IReadOnlyList<MonthlyUpgradeConditions> Items, bool HasNextPage);
 public sealed record SubmitMonthlyUpgradeCommand(Guid GroupId, bool Downgrade = false) : ICommand<Guid>;
+public sealed record WithdrawMonthlyUpgradeCommand(Guid GroupId, Guid RequestId) : ICommand<Guid>;
 public sealed record ReviewMonthlyUpgradeCommand(Guid GroupId, Guid UserId, Guid? RequestId, bool Approve, string? Reason, bool Downgrade = false)
     : ICommand<Guid>;
 
@@ -85,6 +86,17 @@ public sealed class MonthlyUpgradeService(IMonthlyMembershipRepository reads, IL
                 request.Downgrade ? "Có yêu cầu hạ xuống gói theo buổi" : "Có yêu cầu nâng hội viên tháng",
                 request.Downgrade ? "Mở mục Yêu cầu đổi gói để xem chi tiết." : "Mở mục Yêu cầu nâng gói để xem điều kiện.", now);
         return Result.Success(id);
+    }
+
+    public async Task<Result<Guid>> Handle(WithdrawMonthlyUpgradeCommand request, CancellationToken ct)
+    {
+        if (current.UserId is not Guid actor) return Result.Failure<Guid>(Unauthorized());
+        if (!await writes.LockGroupAsync(request.GroupId, ct)) return Result.Failure<Guid>(MissingClub());
+        var member = await writes.LockMemberAsync(request.GroupId, actor, ct);
+        if (member is null || member.MonthlyUpgradeRequestId != request.RequestId)
+            return Result.Failure<Guid>(MissingMember());
+        var result = member.WithdrawMonthlyUpgrade(request.RequestId, clock.GetUtcNow().UtcDateTime);
+        return result.IsFailure ? Result.Failure<Guid>(result.Error) : Result.Success(request.RequestId);
     }
 
     public async Task<Result<Guid>> Handle(ReviewMonthlyUpgradeCommand request, CancellationToken ct)
@@ -196,7 +208,9 @@ public sealed class MonthlyUpgradeService(IMonthlyMembershipRepository reads, IL
             MonthlyFee = quote is { IsSuccess: true } ? quote.Value : null,
             CurrentMonthAmountDue = contribution is { IsDeleted: false } ? contribution.GetOutstandingAmount() : null,
             MonthlyBenefitsActive = EffectiveMonthlyMembershipPolicy.IsEffectiveAt(member, contribution, club.Id, userId, now),
-            CanManagePlan = canManagePlan
+            CanManagePlan = canManagePlan,
+            CanWithdrawUpgrade = userId == actor && member.MonthlyUpgradeRequestId is Guid requestId &&
+                member.CanWithdrawMonthlyUpgrade(requestId)
         });
     }
 
@@ -220,12 +234,14 @@ public sealed class MonthlyUpgradeService(IMonthlyMembershipRepository reads, IL
         if (unpaid) blockers.Add("UnpaidMonthlyContribution");
         var status = member.MonthlyUpgradeStatus;
         var downgrade = status is MonthlyUpgradeDecision.DowngradePending or MonthlyUpgradeDecision.DowngradePendingAfterUpgrade or
-            MonthlyUpgradeDecision.DowngradeApproved or MonthlyUpgradeDecision.DowngradeRejected or MonthlyUpgradeDecision.DowngradeRejectedAfterUpgrade;
+            MonthlyUpgradeDecision.DowngradeApproved or MonthlyUpgradeDecision.DowngradeRejected or MonthlyUpgradeDecision.DowngradeRejectedAfterUpgrade or
+            MonthlyUpgradeDecision.DowngradeWithdrawn or MonthlyUpgradeDecision.DowngradeWithdrawnAfterUpgrade;
         var displayStatus = status switch
         {
             MonthlyUpgradeDecision.DowngradePending or MonthlyUpgradeDecision.DowngradePendingAfterUpgrade => "Pending",
             MonthlyUpgradeDecision.DowngradeApproved => "Approved",
             MonthlyUpgradeDecision.DowngradeRejected or MonthlyUpgradeDecision.DowngradeRejectedAfterUpgrade => "Rejected",
+            MonthlyUpgradeDecision.DowngradeWithdrawn or MonthlyUpgradeDecision.DowngradeWithdrawnAfterUpgrade => "Withdrawn",
             _ => status?.ToString()
         };
         return new(member.UserId, member.User.FullName, thresholds, reputation, attendance, reputationMet, attendanceMet,
@@ -253,11 +269,13 @@ public sealed class MonthlyUpgradeService(IMonthlyMembershipRepository reads, IL
 public sealed class MonthlyUpgradeCommandHandler(MonthlyUpgradeService service)
     : ICommandHandler<SaveMonthlyUpgradeThresholdsCommand, MonthlyUpgradeThresholds>,
       ICommandHandler<SubmitMonthlyUpgradeCommand, Guid>,
+      ICommandHandler<WithdrawMonthlyUpgradeCommand, Guid>,
       ICommandHandler<ReviewMonthlyUpgradeCommand, Guid>
 {
     public Task<Result<MonthlyUpgradeThresholds>> Handle(SaveMonthlyUpgradeThresholdsCommand request, CancellationToken ct) =>
         service.Handle(request, ct);
     public Task<Result<Guid>> Handle(SubmitMonthlyUpgradeCommand request, CancellationToken ct) => service.Handle(request, ct);
+    public Task<Result<Guid>> Handle(WithdrawMonthlyUpgradeCommand request, CancellationToken ct) => service.Handle(request, ct);
     public Task<Result<Guid>> Handle(ReviewMonthlyUpgradeCommand request, CancellationToken ct) => service.Handle(request, ct);
 }
 

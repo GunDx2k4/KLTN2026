@@ -32,7 +32,7 @@ public partial class BadmintonSession
         IReadOnlyList<BankTransaction> bankTransactions, DateTime now)
     {
         ReputationPolicy.RequireUtc(now);
-        if (IsDeleted || Status != SessionStatus.COMPLETED || now < EndTime || !PublishedAt.HasValue
+        if (IsDeleted || Status != SessionStatus.COMPLETED || now < (CompletedAt ?? EndTime) || !PublishedAt.HasValue
             || Bookings.Any(x => !x.IsDeleted && x.Status == BookingStatus.CONFIRMED)
             || Matches.Any(x => !x.IsDeleted && x.Status == MatchStatus.PLAYING))
             throw new InvalidOperationException("Buổi chưa kết thúc hợp lệ.");
@@ -133,7 +133,7 @@ public partial class BadmintonSession
             || x.CancellationHistory.Any(c => c.PreviousStatus == BookingStatus.CONFIRMED))).ToArray();
         if (subjects.Any(x => !x.ReputationComputedAt.HasValue || x.ReputationPolicyVersion != ReputationPolicy.Version))
             throw new InvalidOperationException("Chưa ghi đủ kết quả uy tín của người chơi.");
-        if (IsDeleted || Status != SessionStatus.COMPLETED || now < EndTime || !PublishedAt.HasValue
+        if (IsDeleted || Status != SessionStatus.COMPLETED || now < (CompletedAt ?? EndTime) || !PublishedAt.HasValue
             || snapshot.SchemaVersion != 1 || snapshot.SessionId != Id || snapshot.GroupId != GroupId
             || snapshot.StartTime != StartTime || snapshot.EndTime != EndTime
             || snapshot.SettlementPublishedAt != PublishedAt || snapshot.PolicyVersion != ReputationPolicy.Version

@@ -7,7 +7,8 @@ public enum MonthlyUpgradeDecision
 {
     Pending = 1, Approved, Rejected,
     DowngradePending, DowngradeApproved, DowngradeRejected,
-    DowngradePendingAfterUpgrade, DowngradeRejectedAfterUpgrade
+    DowngradePendingAfterUpgrade, DowngradeRejectedAfterUpgrade,
+    Withdrawn, DowngradeWithdrawn, DowngradeWithdrawnAfterUpgrade
 }
 
 public partial class GroupMember
@@ -24,7 +25,8 @@ public partial class GroupMember
         MemberType == "MONTHLY" && HasApprovedMonthlyUpgrade() && MonthlyExpiryDate is null;
 
     public bool HasApprovedMonthlyUpgrade() => MonthlyUpgradeStatus is MonthlyUpgradeDecision.Approved or
-        MonthlyUpgradeDecision.DowngradePendingAfterUpgrade or MonthlyUpgradeDecision.DowngradeRejectedAfterUpgrade;
+        MonthlyUpgradeDecision.DowngradePendingAfterUpgrade or MonthlyUpgradeDecision.DowngradeRejectedAfterUpgrade or
+        MonthlyUpgradeDecision.DowngradeWithdrawnAfterUpgrade;
 
     public bool IsPendingDowngrade() => MonthlyUpgradeStatus is MonthlyUpgradeDecision.DowngradePending or
         MonthlyUpgradeDecision.DowngradePendingAfterUpgrade;
@@ -56,6 +58,24 @@ public partial class GroupMember
         if (MonthlyUpgradeStatus == MonthlyUpgradeDecision.Pending)
             return Result.Success();
         StartMonthlyUpgrade(true, now);
+        return Result.Success();
+    }
+
+    public bool CanWithdrawMonthlyUpgrade(Guid requestId) =>
+        !IsDeleted && Status == ClubMemberStatus.ACTIVE && MonthlyUpgradeRequestedByMember == true &&
+        MonthlyUpgradeRequestId == requestId &&
+        (MemberType == "DAILY" && IsPendingMonthlyUpgrade(requestId) ||
+         MemberType == "MONTHLY" && IsPendingDowngrade());
+
+    public Result WithdrawMonthlyUpgrade(Guid requestId, DateTime now)
+    {
+        if (MonthlyUpgradeRequestId == requestId && MonthlyUpgradeStatus is MonthlyUpgradeDecision.Withdrawn or
+            MonthlyUpgradeDecision.DowngradeWithdrawn or MonthlyUpgradeDecision.DowngradeWithdrawnAfterUpgrade)
+            return Result.Success();
+        if (!CanWithdrawMonthlyUpgrade(requestId)) return MonthlyUpgradeChanged();
+        var status = !IsPendingDowngrade() ? MonthlyUpgradeDecision.Withdrawn : HasApprovedMonthlyUpgrade()
+            ? MonthlyUpgradeDecision.DowngradeWithdrawnAfterUpgrade : MonthlyUpgradeDecision.DowngradeWithdrawn;
+        FinishMonthlyUpgrade(status, UserId, now);
         return Result.Success();
     }
 
