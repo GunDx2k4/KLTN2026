@@ -36,6 +36,11 @@ public partial class BadmintonSession
         booking.Status is BookingStatus.CONFIRMED or BookingStatus.NO_SHOW &&
         !AdvancePayments.Any(a => !a.IsDeleted && a.UserId == booking.UserId && a.Status == SessionAdvanceStatus.RECEIVED);
 
+    public bool CanReleaseUnpaidBooking(SessionBooking booking, DateTime now) =>
+        booking.SessionId == Id && !booking.IsDeleted &&
+        booking.Status == BookingStatus.CONFIRMED && !booking.ReputationComputedAt.HasValue &&
+        CanAdvance(booking.UserId, now) && RequiresBookingDeposit(booking);
+
     public bool HasReturnedDeposit(Guid user) =>
         AdvancePayments.Any(a => !a.IsDeleted && a.UserId == user &&
             a.Status is SessionAdvanceStatus.REFUND_PENDING or SessionAdvanceStatus.REFUNDED);

@@ -1,3 +1,4 @@
+using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Cancel;
 using LegendsTeamVN.BadmintonClub.Application.Features.Payments.Advance;
 using LegendsTeamVN.BadmintonClub.Domain.Constants;
 using LegendsTeamVN.BadmintonClub.Presentation.Security;
@@ -26,6 +27,8 @@ public sealed class AdvancePaymentEndpoint : EndpointGroupBase
             (await sender.Send(new MyAdvancesQuery(), ct)).Match(onSuccess: value => Results.Ok(value)));
         group.MapGet("sessions/{sessionId:guid}/me", async (Guid sessionId, ISender sender, CancellationToken ct) =>
             (await sender.Send(new SessionAdvanceQuery(sessionId), ct)).Match(onSuccess: value => Results.Ok(value)));
+        group.MapDelete("sessions/{sessionId:guid}/booking", async (Guid sessionId, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new CancelBookingCommand(sessionId, ReleaseUnpaidDeposit: true), ct)).Match(Results.NoContent));
         group.MapPost("sessions/{sessionId:guid}/prepare", async (Guid sessionId, ISender sender, CancellationToken ct) =>
             (await sender.Send(new AdvancePrepareCommand(sessionId), ct)).Match(onSuccess: value => Results.Ok(value)));
         group.MapPost("sessions/{sessionId:guid}/report", async (Guid sessionId, ISender sender, CancellationToken ct) =>

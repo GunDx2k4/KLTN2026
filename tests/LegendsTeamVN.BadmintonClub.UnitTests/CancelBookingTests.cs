@@ -2,6 +2,7 @@ using LegendsTeamVN.BadmintonClub.Application.Features.Bookings.Cancel;
 using LegendsTeamVN.BadmintonClub.Domain.Entities;
 using LegendsTeamVN.BadmintonClub.Domain.Enums;
 using LegendsTeamVN.BadmintonClub.Domain.Repositories;
+using LegendsTeamVN.BadmintonClub.Domain.Services;
 using LegendsTeamVN.Core.Identity.Abstractions;
 using Moq;
 using Xunit;
@@ -54,6 +55,49 @@ public sealed class CancelBookingTests
         Assert.Equal(BookingStatus.ABSENT, official.Status);
         Assert.Equal(BookingStatus.CONFIRMED, waiting.Status);
         Assert.Equal(0, waiting.QueueOrder);
+    }
+
+    [Fact]
+    public async Task ReleaseUnpaidDepositAfterDeadlineClosesDepositAndPromotesOnlyOnce()
+    {
+        var (session, official, waiting, repo, handler) = Create(SessionStatus.LOCKED, Now.AddMinutes(-1));
+        var advance = AddDeposit(session, official);
+        var command = new CancelBookingCommand(session.Id, ReleaseUnpaidDeposit: true);
+
+        Assert.True((await handler.Handle(command, default)).IsSuccess);
+        Assert.True((await handler.Handle(command, default)).IsSuccess);
+        Assert.Equal(SessionAdvanceStatus.CLOSED, advance.Status);
+        Assert.Equal(BookingStatus.ABSENT, official.Status);
+        Assert.Equal(BookingStatus.CONFIRMED, waiting.Status);
+        Assert.Single(official.CancellationHistory);
+        repo.Verify(x => x.Update(waiting), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReleaseUnpaidDepositRejectsAnAlreadyVerifiedPayment()
+    {
+        var (session, official, waiting, repo, handler) = Create(SessionStatus.OPEN, Now.AddMinutes(1));
+        var advance = AddDeposit(session, official);
+        var receipt = BankTransaction.Receive(advance.BankAccountId, new PaymentReconciliationEvidence(
+            91, "Test", "1234567", null, "in", 50_000m, Now, "TEST-091", advance.PaymentCode));
+        Assert.True(receipt.ConfirmAdvance(advance, session, Now, null));
+
+        var result = await handler.Handle(new CancelBookingCommand(session.Id, ReleaseUnpaidDeposit: true), default);
+        Assert.Equal("Booking.DepositReleaseUnavailable", result.Error.Code);
+        Assert.Equal(BookingStatus.CONFIRMED, official.Status);
+        Assert.Equal(BookingStatus.WAITING, waiting.Status);
+        Assert.Equal(SessionAdvanceStatus.RECEIVED, advance.Status);
+        repo.Verify(x => x.Update(It.IsAny<SessionBooking>()), Times.Never);
+    }
+
+    private static SessionAdvancePayment AddDeposit(BadmintonSession session, SessionBooking booking)
+    {
+        var rule = new GroupFeeRule(session.GroupId, FeeMode.DYNAMIC);
+        Assert.True(session.ConfigureAdvance(true, 50_000m, rule).IsSuccess);
+        var advance = new SessionAdvancePayment(session, booking.UserId, Guid.NewGuid(), 50_000m,
+            "UNG 123456789AAA 123456789BBB", "vietqr");
+        session.AdvancePayments.Add(advance);
+        return advance;
     }
 
     private static (BadmintonSession, SessionBooking, SessionBooking, Mock<IBookingRepository>, CancelBookingCommandHandler) Create(SessionStatus status, DateTime deadline)

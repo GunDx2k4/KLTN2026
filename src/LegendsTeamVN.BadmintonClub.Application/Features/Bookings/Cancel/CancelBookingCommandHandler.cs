@@ -35,18 +35,20 @@ public sealed class CancelBookingCommandHandler(
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
-        if (session.Status != SessionStatus.OPEN)
+        if (!request.ReleaseUnpaidDeposit && session.Status != SessionStatus.OPEN)
         {
             return Result.Failure(Error.Conflict("Session.RegistrationClosed", "Buổi chơi đã khóa đăng ký. Hãy liên hệ Host hoặc Thủ quỹ để thay đổi."));
         }
 
-        if (now >= session.DeadlineBooking)
+        if (!request.ReleaseUnpaidDeposit && now >= session.DeadlineBooking)
         {
             return Result.Failure(Error.Conflict("Session.DeadlinePassed", "Đã hết hạn thay đổi đăng ký. Hãy liên hệ Host hoặc Thủ quỹ."));
         }
 
-        var myBooking = session.Bookings.FirstOrDefault(b => !b.IsDeleted && b.UserId == userId.Value && b.Status != BookingStatus.ABSENT);
-        if (myBooking is null)
+        var myBooking = session.Bookings.FirstOrDefault(b => !b.IsDeleted && b.UserId == userId.Value);
+        if (request.ReleaseUnpaidDeposit && myBooking?.Status == BookingStatus.ABSENT)
+            return Result.Success();
+        if (myBooking is null || myBooking.Status == BookingStatus.ABSENT)
         {
             return Result.Failure(Error.NotFound("Booking.NotFound", "Bạn không có bản ghi đăng ký giữ chỗ cho buổi chơi này."));
         }
@@ -54,11 +56,14 @@ public sealed class CancelBookingCommandHandler(
         if (myBooking.Status is BookingStatus.CHECKED_IN or BookingStatus.NO_SHOW)
             return Result.Failure(Error.Conflict("Attendance.ManagedByHost", "Trạng thái điểm danh phải được Host hoặc Thủ quỹ điều chỉnh."));
 
+        if (request.ReleaseUnpaidDeposit && !session.CanReleaseUnpaidBooking(myBooking, now))
+            return Result.Failure(Error.Conflict("Booking.DepositReleaseUnavailable", "Suất này không còn ở trạng thái chờ cọc. Hãy kiểm tra lại trạng thái thanh toán."));
+
         var wasConfirmed = myBooking.Status == BookingStatus.CONFIRMED;
         var cancelledQueueOrder = myBooking.QueueOrder;
 
         myBooking.CancelWithEvidence(session, userId.Value,
-            Domain.Services.ReputationCancellationSource.Booking, now);
+            Domain.Services.ReputationCancellationSource.Booking, now, request.ReleaseUnpaidDeposit);
         myBooking.UpdateQueueOrder(0);
         bookingRepository.Update(myBooking);
 
@@ -126,7 +131,7 @@ public sealed class CancelBookingCommandHandler(
             await sessionRealtimePublisher.BookingUpdatedAsync(request.SessionId, userId.Value, "CANCELLED", cancellationToken);
         }
 
-        session.CloseAdvances("Thành viên đã hủy suất.", DateTime.UtcNow, userId.Value);
+        session.CloseAdvances("Thành viên đã hủy suất.", now, userId.Value);
         return Result.Success();
     }
 }
