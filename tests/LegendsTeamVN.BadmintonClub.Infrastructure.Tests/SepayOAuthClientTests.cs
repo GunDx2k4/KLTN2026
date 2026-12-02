@@ -198,7 +198,7 @@ public sealed class SepayOAuthClientTests
             if (request.Method == HttpMethod.Get)
             {
                 Assert.Equal("https://my.sepay.vn/api/v1/webhooks/23", request.RequestUri!.ToString());
-                return Json(new { status = "success", data = new { only_va = false, va_mode = "none" } });
+                return Json(new { status = "success", data = new { only_va = false, va_mode = "all" } });
             }
             Assert.Equal("https://my.sepay.vn/api/v1/webhooks", request.RequestUri!.ToString());
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
@@ -210,7 +210,7 @@ public sealed class SepayOAuthClientTests
             Assert.Equal("private-hmac", body.RootElement.GetProperty("secret_key").GetString());
             Assert.Equal(0, body.RootElement.GetProperty("skip_if_no_code").GetInt32());
             Assert.Equal(0, body.RootElement.GetProperty("only_va").GetInt32());
-            Assert.Equal("none", body.RootElement.GetProperty("va_mode").GetString());
+            Assert.Equal("all", body.RootElement.GetProperty("va_mode").GetString());
             Assert.Equal("non_2xx_status_code", body.RootElement.GetProperty("retry_conditions")[0].GetString());
             return Json(new { status = "success", data = new { id = 23 } });
         }));
@@ -227,10 +227,10 @@ public sealed class SepayOAuthClientTests
             {
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
                 Assert.Equal(0, body.RootElement.GetProperty("only_va").GetInt32());
-                Assert.Equal("none", body.RootElement.GetProperty("va_mode").GetString());
+                Assert.Equal("all", body.RootElement.GetProperty("va_mode").GetString());
                 return Json(new { status = "success", data = new { } });
             }
-            return Json(new { status = "success", data = new { only_va = false, va_mode = "all" } });
+            return Json(new { status = "success", data = new { only_va = false, va_mode = "none" } });
         }));
 
         var error = await Assert.ThrowsAsync<SepaySetupException>(() =>

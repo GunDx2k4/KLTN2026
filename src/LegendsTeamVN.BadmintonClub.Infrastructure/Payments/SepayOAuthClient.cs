@@ -132,7 +132,7 @@ public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogge
             name = "BadmintonClub",
             event_type = "All", authen_type = "HMAC_SHA256", webhook_url = url, secret_key = secret,
             request_content_type = "Json", is_verify_payment = 1, skip_if_no_code = 0, active = 1,
-            only_va = 0, va_mode = "none", retry_conditions = new[] { "non_2xx_status_code" } });
+            only_va = 0, va_mode = "all", retry_conditions = new[] { "non_2xx_status_code" } });
         var id = Number(Property(await SendAsync(request, ct), "data"), "id");
         if (id <= 0) throw InvalidResponse("ValueOutOfRange", "data.id");
         try
@@ -176,8 +176,7 @@ public sealed class SepayOAuthClient(HttpClient http, TimeProvider clock, ILogge
             _ => true
         });
         var vaMode = Text(data, "va_mode").Trim();
-        if (onlyVaEnabled || !string.Equals(vaMode, "all", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(vaMode, "none", StringComparison.OrdinalIgnoreCase))
+        if (onlyVaEnabled || !string.Equals(vaMode, "all", StringComparison.OrdinalIgnoreCase))
         {
             logger.LogWarning("SePay không lưu bộ lọc webhook như yêu cầu. WebhookId={WebhookId}, OnlyVa={OnlyVa}, VaMode={VaMode}, TraceId={TraceId}.",
                 webhookId, onlyVa.ValueKind == JsonValueKind.String ? onlyVa.GetString() : onlyVa.ToString(), vaMode,

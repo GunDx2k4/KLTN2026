@@ -135,6 +135,12 @@ public sealed class SepayTransactionSyncServiceTests
         txClient.TransactionsAsync("access-token", "0399063596", Arg.Any<DateTime?>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
             .Returns<IReadOnlyList<PaymentReconciliationEvidence>>(_ => throw new SepaySetupException("AuthorizationRequired", "Thiếu quyền transaction:read", 503));
 
+        var app = SepayApplicationSettings.Create();
+        app.Configure("client", protector.Protect("secret"), "https://api.example.com", "https://app.example.com", true, Guid.NewGuid(), now.UtcDateTime);
+        setupRepo.GetApplicationAsync(Arg.Any<CancellationToken>()).Returns(app);
+        oauthClient.RefreshAsync("client", "secret", "refresh-token", Arg.Any<CancellationToken>())
+            .Returns<SepayTokens>(_ => throw new SepaySetupException("AuthorizationRequired", "Authorization required", 503));
+
         using var provider = new ServiceCollection().BuildServiceProvider();
         var redis = Substitute.For<IConnectionMultiplexer>();
         var options = new TestOptions<ReconciliationOptions>(new ReconciliationOptions { Enabled = true, WritesEnabled = true });
